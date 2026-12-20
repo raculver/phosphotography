@@ -10,7 +10,7 @@ TIM_HandleTypeDef htim6;
 DMA_HandleTypeDef hdma_tim2_up_ch3;
 UART_HandleTypeDef huart2;
 
-#define DAC_BUFFER_SIZE 2048
+#define DAC_BUFFER_SIZE 512
 #define PWM_BUFFER_SIZE 2048			// 8 effective z samples (PWM) per x, y position
 uint16_t buffer_x[DAC_BUFFER_SIZE];
 uint16_t buffer_y[DAC_BUFFER_SIZE];
@@ -27,8 +27,8 @@ uint8_t data_loaded = 0;
 #define WIDTH 240
 #define HEIGHT 180
 #define RETRACE 24
+#define WIDTH_RETRACE (WIDTH + RETRACE)
 const uint32_t MAX_SAMPLES = 18750 * 8 / 3;
-const uint32_t WIDTH_RETRACE = WIDTH + RETRACE;
 const uint32_t MOST_LENGTH = HEIGHT*WIDTH_RETRACE;
 const uint32_t TOTAL_LENGTH = MOST_LENGTH + RETRACE;
 
@@ -49,10 +49,59 @@ void Start_DMAs();
 void Error_Handler();
 void ReceiveUART();
 uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
-void FillDACBuffer_x(uint32_t start, uint32_t count);
-void FillDACBuffer_y(uint32_t start, uint32_t count);
+void FillDACBuffer_x(uint32_t count);
+void FillDACBuffer_y(uint32_t count);
 void FillPWMBuffer_z(uint32_t start, uint32_t count);
 
+// AI
+// Waveform position trackers
+uint32_t x_scan_pos = 0;
+uint32_t y_scan_pos = 0;
+
+uint32_t x_column = 0;
+uint32_t y_column = 0;
+
+uint32_t y_row = 0;
+
+// Circular buffer positions
+uint32_t x_buffer_pos = 0;
+uint32_t y_buffer_pos = 0;
+
+// Lookup tables
+uint16_t x_lookup[WIDTH_RETRACE];
+uint16_t y_lookup[HEIGHT];
+
+void InitWaveformLookupTables(void)
+{
+    // X lookup table
+    for (uint32_t i = 0; i < WIDTH_RETRACE; i++)
+    {
+        if (i < WIDTH)
+        {
+            x_lookup[i] = (4095U * i) / (WIDTH - 1U);
+        }
+        else
+        {
+            x_lookup[i] = 0;
+        }
+    }
+
+    // Y lookup table
+    for (uint32_t i = 0; i < HEIGHT; i++)
+    {
+        y_lookup[i] = (4095U * i) / (HEIGHT - 1U);
+    }
+}
+
+void DWT_Init(void){
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CYCCNT;
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+// END AI
+
+uint32_t cycles = 0;
+uint32_t start = 0;
 
 // for debugging
 //#define BUFFERTEST // test buffer mode with very simple ramp
@@ -66,6 +115,8 @@ int main(void)
 	/* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
 
+  DWT_Init();
+  start = DWT->CYCCNT;
   /* Configure the system clock */
   SystemClock_Config();
 
@@ -93,6 +144,8 @@ int main(void)
   ReceiveUART();
 #endif
 
+  InitWaveformLookupTables();
+
   Start_DMAs();
 //  HAL_Delay(10000);
 
@@ -100,6 +153,7 @@ int main(void)
   while (data_loaded == 1)
   {
 	  cpu_idle_counter++;
+
 	  // pro tip, inspect the hdma_tim2_up_ch3.Instance->NDTR (number of data to transfer) to inspect number of data to transfer (DMA BRRRTage)
 	  // or DMA1_Stream6->NDTR
 //	  uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
@@ -304,8 +358,8 @@ void Error_Handler(void)
 void Start_DMAs(){
 
 	// We need to pre-fill the DAC buffer. Ring buffer DMA doesn't take care of this for us.
-	FillDACBuffer_x(0,DAC_BUFFER_SIZE);
-	FillDACBuffer_y(0,DAC_BUFFER_SIZE);
+	FillDACBuffer_x(DAC_BUFFER_SIZE);
+	FillDACBuffer_y(DAC_BUFFER_SIZE);
 	FillPWMBuffer_z(0,DAC_BUFFER_SIZE);
 	sample_index_x += DAC_BUFFER_SIZE;
 	sample_index_y += DAC_BUFFER_SIZE;
@@ -332,8 +386,8 @@ void Start_DMAs(){
 		Error_Handler();
 	}
 
-	if(HAL_DMA_Start(
-	//if(HAL_DMA_Start_IT(
+	//if(HAL_DMA_Start(
+	if(HAL_DMA_Start_IT(
 		&hdma_tim2_up_ch3,
 		(uint32_t)buffer_z,
 		(uint32_t)&TIM2->CCR1,
@@ -393,28 +447,29 @@ void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
 	}
 }
 
-void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
-	sample_index_x += DAC_BUFFER_SIZE/2;
-	x_callback_count ++;
+void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+	cycles = DWT->CYCCNT - start;
+	//FillDACBuffer_x(DAC_BUFFER_SIZE / 2);
+    x_callback_count++;
 }
 
-void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
-	sample_index_x += DAC_BUFFER_SIZE/2;
-	x_callback_count ++;
+void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+    //FillDACBuffer_x(DAC_BUFFER_SIZE / 2);
+    x_callback_count++;
 }
 
-void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	y_callback_count ++;
+void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac)
+{
+    FillDACBuffer_y(DAC_BUFFER_SIZE / 2);
+    y_callback_count++;
 }
 
-void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	y_callback_count ++;
+void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac)
+{
+    FillDACBuffer_y(DAC_BUFFER_SIZE / 2);
+    y_callback_count++;
 }
 
 void ReceiveUART(){
@@ -436,71 +491,77 @@ void ReceiveUART(){
 	data_loaded = 1;
 }
 
-void FillDACBuffer_x(uint32_t start, uint32_t count){
-#ifdef BUFFERTEST
-	uint16_t val;
-	for (uint32_t i=0; i < count; i++){
-		val = (start + i) % 4096U;
-		buffer_x[(start+i) % DAC_BUFFER_SIZE] = val;
-	}
-#else
-	for (uint32_t i=0; i < count; i++){
-		uint16_t val;
-		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
-			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
-			val = 4095U * (((start + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
-			if (val > 4095){
-				val = 0; // this is the retrace period per row
-			}
-		}
-		else{
-			val = 0; // this is the retrace period per scan
-		}
-		buffer_x[(start + i) % DAC_BUFFER_SIZE] = val;
-	}
-#endif
+void FillDACBuffer_x(uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uint16_t val = 0;
+
+        if (x_scan_pos < MOST_LENGTH)
+        {
+            val = x_lookup[x_column];
+        }
+
+        buffer_x[x_buffer_pos] = val;
+
+        // Advance circular buffer position
+        x_buffer_pos = (x_buffer_pos + 1U) & (DAC_BUFFER_SIZE - 1U);
+
+        // Advance horizontal position
+        x_column++;
+
+        if (x_column == WIDTH_RETRACE)
+        {
+            x_column = 0;
+        }
+
+        // Advance scan position
+        x_scan_pos++;
+
+        if (x_scan_pos == MAX_SAMPLES)
+        {
+            x_scan_pos = 0;
+            x_column = 0;
+        }
+    }
 }
 
-void FillDACBuffer_y(uint32_t start, uint32_t count){
-#ifdef BUFFERTEST
-	uint16_t val;
-	for (uint32_t i=0; i < count; i++){
-		val = (start + i) % 4096U;
-		buffer_y[(start+i) % DAC_BUFFER_SIZE] = val;
-	}
-#else
-//	for (uint32_t i=0; i < count; i++){
-//		uint16_t val;
-//		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
-//			val = 4095U * ((start + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
-//			//val = 4095U * i / (count -1);
-//			if (val > 4095){
-//				val = 0; // this is the retrace period per row
-//			}
-//		}
-//		else{
-//			val = 0; // this is the retrace period per scan
-//		}
-//		buffer_y[(start + i) % DAC_BUFFER_SIZE] = val;
-//	}
+void FillDACBuffer_y(uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uint16_t val = 0;
 
-	for (uint32_t i=0; i < count; i++){
-		uint16_t val;
-		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
-			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
-			val = 4095U * (((start + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
-			if (val > 4095){
-				val = 0; // this is the retrace period per row
-			}
-		}
-		else{
-			val = 0; // this is the retrace period per scan
-		}
-		buffer_y[(start + i) % DAC_BUFFER_SIZE] = val;
-	}
-#endif
+        if (y_scan_pos < MOST_LENGTH)
+        {
+            val = y_lookup[y_row];
+        }
+
+        buffer_y[y_buffer_pos] = val;
+
+        // Advance circular buffer position
+        y_buffer_pos = (y_buffer_pos + 1U) & (DAC_BUFFER_SIZE - 1U);
+
+        // Advance horizontal position
+        y_column++;
+
+        if (y_column == WIDTH_RETRACE)
+        {
+            y_column = 0;
+            y_row++;
+        }
+
+        // Advance scan position
+        y_scan_pos++;
+
+        if (y_scan_pos == MAX_SAMPLES)
+        {
+            y_scan_pos = 0;
+            y_column = 0;
+            y_row = 0;
+        }
+    }
 }
-
 void FillPWMBuffer_z(uint32_t start, uint32_t count){
 	for (uint32_t i=0; i < count; i++){
 		uint8_t val = Convert3BitBufferTo8Bit(z_value_store, z_samp_idx ++ % z_value_3bit_count);
