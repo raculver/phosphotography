@@ -10,7 +10,7 @@ TIM_HandleTypeDef htim6;
 DMA_HandleTypeDef hdma_tim2_up_ch3;
 UART_HandleTypeDef huart2;
 
-#define DAC_BUFFER_SIZE 256
+#define DAC_BUFFER_SIZE 2048
 #define PWM_BUFFER_SIZE 2048			// 8 effective z samples (PWM) per x, y position
 uint16_t buffer_x[DAC_BUFFER_SIZE];
 uint16_t buffer_y[DAC_BUFFER_SIZE];
@@ -53,10 +53,17 @@ void FillDACBuffer_x(uint32_t start, uint32_t count);
 void FillDACBuffer_y(uint32_t start, uint32_t count);
 void FillPWMBuffer_z(uint32_t start, uint32_t count);
 
+
+// for debugging
+//#define BUFFERTEST // test buffer mode with very simple ramp
+uint32_t cpu_idle_counter = 0;
+volatile uint32_t x_callback_count = 0;
+volatile uint32_t y_callback_count = 0;
+
 /* Main ----------------------------------------------------------------------*/
 int main(void)
 {
-  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
+	/* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
 
   /* Configure the system clock */
@@ -70,18 +77,34 @@ int main(void)
   MX_TIM6_Init();
   MX_USART2_UART_Init();
 
+  // output the HSI freq (16 MHz) on P!8 / D7
+  HAL_RCC_MCOConfig(
+	RCC_MCO1,
+	RCC_MCO1SOURCE_HSI,
+	RCC_MCODIV_1
+  );
+
+
   uint8_t msg_start[] = "Code starting\r\n";
   HAL_UART_Transmit(&huart2, (uint8_t*)msg_start, sizeof(msg_start) - 1, 1000);
-
+#ifdef BUFFERTEST
+  data_loaded = 1;
+#else
   ReceiveUART();
+#endif
+
   Start_DMAs();
+//  HAL_Delay(10000);
+
+  HAL_UART_Transmit(&huart2, (uint8_t*)msg_start, sizeof(msg_start) - 1, 1000);
   while (data_loaded == 1)
   {
+	  cpu_idle_counter++;
 	  // pro tip, inspect the hdma_tim2_up_ch3.Instance->NDTR (number of data to transfer) to inspect number of data to transfer (DMA BRRRTage)
 	  // or DMA1_Stream6->NDTR
 //	  uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
 //	  HAL_UART_Transmit(&huart2, (uint8_t*)msg_brrt, sizeof(msg_brrt) - 1, 1000);
-	  HAL_Delay(10);
+//	  HAL_Delay(10);
   }
 
   uint8_t msg_exit[] = "Code exiting\r\n";
@@ -309,8 +332,8 @@ void Start_DMAs(){
 		Error_Handler();
 	}
 
-	//if(HAL_DMA_Start(
-	if(HAL_DMA_Start_IT(
+	if(HAL_DMA_Start(
+	//if(HAL_DMA_Start_IT(
 		&hdma_tim2_up_ch3,
 		(uint32_t)buffer_z,
 		(uint32_t)&TIM2->CCR1,
@@ -321,8 +344,9 @@ void Start_DMAs(){
 
 	// start ticking
 	__HAL_TIM_ENABLE_DMA(&htim2, TIM_DMA_UPDATE); // we need to manually tell tim2 to generate DMA requests for TIM, apparently...
-	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
+
 	if (HAL_TIM_Base_Start(&htim6) != HAL_OK){Error_Handler();}
+	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
 }
 
 //void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
@@ -372,21 +396,25 @@ void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
 void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
 	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
 	sample_index_x += DAC_BUFFER_SIZE/2;
+	x_callback_count ++;
 }
 
 void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
 	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
 	sample_index_x += DAC_BUFFER_SIZE/2;
+	x_callback_count ++;
 }
 
 void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
 	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
 	sample_index_y += DAC_BUFFER_SIZE/2;
+	y_callback_count ++;
 }
 
 void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
 	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
 	sample_index_y += DAC_BUFFER_SIZE/2;
+	y_callback_count ++;
 }
 
 void ReceiveUART(){
@@ -409,11 +437,18 @@ void ReceiveUART(){
 }
 
 void FillDACBuffer_x(uint32_t start, uint32_t count){
+#ifdef BUFFERTEST
+	uint16_t val;
+	for (uint32_t i=0; i < count; i++){
+		val = (start + i) % 4096U;
+		buffer_x[(start+i) % DAC_BUFFER_SIZE] = val;
+	}
+#else
 	for (uint32_t i=0; i < count; i++){
 		uint16_t val;
 		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
-			val = 4095U * (((start + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
 			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
+			val = 4095U * (((start + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
 			if (val > 4095){
 				val = 0; // this is the retrace period per row
 			}
@@ -423,14 +458,37 @@ void FillDACBuffer_x(uint32_t start, uint32_t count){
 		}
 		buffer_x[(start + i) % DAC_BUFFER_SIZE] = val;
 	}
+#endif
 }
 
 void FillDACBuffer_y(uint32_t start, uint32_t count){
+#ifdef BUFFERTEST
+	uint16_t val;
+	for (uint32_t i=0; i < count; i++){
+		val = (start + i) % 4096U;
+		buffer_y[(start+i) % DAC_BUFFER_SIZE] = val;
+	}
+#else
+//	for (uint32_t i=0; i < count; i++){
+//		uint16_t val;
+//		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
+//			val = 4095U * ((start + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
+//			//val = 4095U * i / (count -1);
+//			if (val > 4095){
+//				val = 0; // this is the retrace period per row
+//			}
+//		}
+//		else{
+//			val = 0; // this is the retrace period per scan
+//		}
+//		buffer_y[(start + i) % DAC_BUFFER_SIZE] = val;
+//	}
+
 	for (uint32_t i=0; i < count; i++){
 		uint16_t val;
 		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
-			val = 4095U * ((start + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
-			//val = 4095U * i / (count -1);
+			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
+			val = 4095U * (((start + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
 			if (val > 4095){
 				val = 0; // this is the retrace period per row
 			}
@@ -440,6 +498,7 @@ void FillDACBuffer_y(uint32_t start, uint32_t count){
 		}
 		buffer_y[(start + i) % DAC_BUFFER_SIZE] = val;
 	}
+#endif
 }
 
 void FillPWMBuffer_z(uint32_t start, uint32_t count){
