@@ -73,10 +73,18 @@ static void MX_USART3_UART_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-#define DAC_BUFFER_SIZE 512
+#define DAC_BUFFER_SIZE 1024
 uint32_t sample_index_x = 0;
 uint32_t sample_index_y = 0;
 uint32_t sample_index_z = 0;
+
+// make linker use dma buffer in linker script... SRAM1-3
+__attribute__((section(".dma_buffer"), aligned(32)))
+uint16_t sample_array_x [50000];
+__attribute__((section(".dma_buffer"), aligned(32)))
+uint16_t sample_array_y [50000];
+
+//uint32_t sample_array_z [50000];
 uint16_t buffer_x[DAC_BUFFER_SIZE];
 uint16_t buffer_y[DAC_BUFFER_SIZE];
 uint32_t buffer_z[DAC_BUFFER_SIZE];
@@ -85,12 +93,20 @@ uint32_t buffer_z[DAC_BUFFER_SIZE];
 uint32_t idle_cpu_ctr = 0;
 volatile uint32_t x_callback_count = 0;
 volatile uint32_t y_callback_count = 0;
+volatile uint32_t z_callback_count = 0;
 
-void DAC_Init_BufferLoad();
+void Init_BufferLoad();
 void SetupDMAs();
 void StartBrrt();
 void FillDACBuffer_x(uint32_t start, uint32_t count);
 void FillDACBuffer_y(uint32_t start, uint32_t count);
+void FillDMABuffer_z(uint32_t start, uint32_t count);
+
+// Custom PWM callbacks for PWM DMA
+void Register_PWM_DMA();
+void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma);
+void PWM_DMA_HalfCpltTransferCallback(DMA_HandleTypeDef *hdma);
+void PWM_DMA_ErrorCallback(DMA_HandleTypeDef *hdma);
 
 void HelloWorld(){
 	const uint8_t hello_msg[] = "STM32 Booting\r\n";
@@ -150,7 +166,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-	idle_cpu_ctr ++;
+
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
@@ -371,7 +387,7 @@ static void MX_TIM4_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN TIM4_Init 2 */
-
+  __HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE); // we need to manually tell tim4 to generate DMA requests?... this doesn't happen automatically
   /* USER CODE END TIM4_Init 2 */
 
 }
@@ -424,108 +440,6 @@ static void MX_TIM5_Init(void)
   HAL_TIM_MspPostInit(&htim5);
 
 }
-
-// setup DMAS
-void SetupDMAs(){
-	DAC_Init_BufferLoad();
-
-	// configure DMAs
-	if(HAL_DAC_Start_DMA(
-			&hdac1,
-			DAC_CHANNEL_1,
-			(uint32_t*)buffer_x,
-			DAC_BUFFER_SIZE,
-			DAC_ALIGN_12B_R
-	) != HAL_OK){
-		Error_Handler();
-	}
-
-	if(HAL_DAC_Start_DMA(
-			&hdac1,
-			DAC_CHANNEL_2,
-			(uint32_t*)buffer_y,
-			DAC_BUFFER_SIZE,
-			DAC_ALIGN_12B_R
-	) != HAL_OK){
-		Error_Handler();
-	}
-
-}
-
-// buffer fill
-void FillDACBuffer_x(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < count; i++){
-		uint16_t val = (start + i)%4096U;
-
-		buffer_x[(start + i )% DAC_BUFFER_SIZE] = val;
-	}
-}
-
-void FillDACBuffer_y(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < count; i++){
-		uint16_t val = ((start + i) / 4096)%4096U;
-
-		buffer_y[(start + i )% DAC_BUFFER_SIZE] = val;
-	}
-}
-
-void StartBrrt(){
-	if (HAL_TIM_Base_Start(&htim4) != HAL_OK){Error_Handler();}
-	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
-}
-
-// DAC DMA Callbacks
-
-void DAC_Init_BufferLoad(){
-	FillDACBuffer_x(0, DAC_BUFFER_SIZE);
-	sample_index_x = DAC_BUFFER_SIZE;
-
-	FillDACBuffer_y(0, DAC_BUFFER_SIZE);
-	sample_index_y = DAC_BUFFER_SIZE;
-}
-
-void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
-	sample_index_x += DAC_BUFFER_SIZE/2;
-	x_callback_count ++;
-}
-
-void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
-	sample_index_x += DAC_BUFFER_SIZE/2;
-	x_callback_count ++;
-}
-
-void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	y_callback_count ++;
-}
-
-void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	y_callback_count ++;
-}
-
-// DAC Error Handlers
-
-void HAL_DAC_ErrorCallbackCh1(DAC_HandleTypeDef *hdac){
-	Error_Handler();
-}
-
-void HAL_DACEx_ErrorCallbackCh2(DAC_HandleTypeDef *hdac){
-	Error_Handler();
-}
-
-void HAL_DACEx_DMAUnderrunCallbackCh2(DAC_HandleTypeDef *hdac){
-	Error_Handler();
-}
-
-void HAL_DAC_DMAUnderrunCallbackCh1(DAC_HandleTypeDef *hdac){
-	Error_Handler();
-}
-
 
 /**
   * @brief USART3 Initialization Function

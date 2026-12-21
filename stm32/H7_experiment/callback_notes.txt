@@ -69,3 +69,52 @@ HAL_DMA_Start_IT(
 );
 
 __HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE);
+
+
+
+
+I had to modify the linker (STM32H753ZITX_FLASH.ld) file to include a "dma_buffer" section, which puts my sample_array_x and sample_array_y arrays into SRAM1-3 rather than AXI SRAM.
+
+
+------ this whole section is bullshit and only relevant when using SCB_EnableDCache ---------
+
+...Cache coherency....  Some fucking bullshit about needing to clear the D cache?... From chat GPT: "The STM32H753 has a Cortex-M7 processor with a data cache (D-cache). This cache is a small, fast memory sitting between the CPU and SRAM. When your CPU writes to an array, it may update the cache without immediately updating the actual SRAM. DMA1 doesn't use the CPU's cache; it reads directly from SRAM. Consequently, DMA can retrieve old data even though your debugger shows the array containing new values. SCB_CleanDCache_by_Addr() forces the CPU's cached changes to be written back to SRAM. It's not necessary for ordinary array operations, only when coordinating CPU memory access with DMA."
+
+"Where D-cache cleaning happens
+You need to clean the cache for the 512-sample DMA ring buffers, not the 50,000-sample lookup arrays.
+
+Every time the CPU fills a portion of a ring buffer, it must clean the corresponding cache lines before DMA reads that portion."
+....
+
+SCB_CleanDCache_by_Addr(
+    (uint32_t*)buffer_array,
+    sizeof(buffer_array)
+);
+
+void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+    // Refill first half of DMA buffer
+    FillBuffer(&dma_buffer[0], 256);
+
+    // Make CPU writes visible to DMA
+    SCB_CleanDCache_by_Addr(
+        (uint32_t*)&dma_buffer[0],
+        256 * sizeof(uint16_t)
+    );
+}
+
+void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+    // Refill second half
+    FillBuffer(&dma_buffer[256], 256);
+
+    SCB_CleanDCache_by_Addr(
+        (uint32_t*)&dma_buffer[256],
+        256 * sizeof(uint16_t)
+    );
+}
+
+Need to enable: SCB_EnableDCache();
+
+
+------ this whole section was bullshit and only relevant when using SCB_EnableDCache ---------
