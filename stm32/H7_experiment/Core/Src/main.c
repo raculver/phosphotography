@@ -584,26 +584,25 @@ void Register_PWM_DMA(){
 
 // buffer filling
 void FillDACBuffer_x(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < count; i++){
-		uint16_t val = (32U*(start + i))%4096U;
-
-		buffer_x[(start + i )% DAC_BUFFER_SIZE] = val;
-	}
+    for (uint32_t i = 0; i < count; i++){
+        uint32_t index = (start + i) % 128U;
+        buffer_x[(start + i) % DAC_BUFFER_SIZE] = index * 32U;
+    }
 }
 
 void FillDACBuffer_y(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < count; i++){
-		uint16_t val = ((32U* (start + i)) / 256U)%4096U;
-
-		buffer_y[(start + i )% DAC_BUFFER_SIZE] = val;
-	}
+    for (uint32_t i = 0; i < count; i++){
+        uint32_t index = ((start + i) / 256U) % 256U;
+        buffer_y[(start + i) % DAC_BUFFER_SIZE] = index * 16U;
+    }
 }
 
 void FillDMABuffer_z(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < count; i++){
-		uint32_t val = ((32U*(start + i))%4096U)%30U;;
-		buffer_z[(start + i )% DAC_BUFFER_SIZE] = val;
-	}
+    for (uint32_t i = 0; i < count; i++){
+        uint32_t index = (start + i) % 65536U;
+        buffer_z[(start + i) % DAC_BUFFER_SIZE] =
+            (uint32_t)(((uint64_t)index * 30U) / 65536U);
+    }
 }
 
 // Initial loading of buffer
