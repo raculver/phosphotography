@@ -154,7 +154,7 @@ SECTIONS
     _ebss = .;         /* define a global symbol at bss end */
     __bss_end__ = _ebss;
   } >RAM_D1
-  
+  /* allocate separate DMA buffer area in SRAM 1-3 */
   .dma_buffer (NOLOAD) :
   {
     . = ALIGN(32);
