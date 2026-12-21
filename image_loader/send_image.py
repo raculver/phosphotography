@@ -6,7 +6,7 @@ from time import sleep
 
 Z_BYTES_SIZE = 18750; ## will use 3 bit numbers 18750 * 8 /3 = 50 kS
 
-port_name = "COM4"
+port_name = "COM6"
 
 def image_to_raster_pattern(img_path, show = False, out_shape = (240,180), retrace = 0.1, final_retrace=0.1):
     orig_width, orig_height = out_shape
@@ -60,13 +60,14 @@ def convert_3bit_to_binary(z3_array):
     return output
 
 def send_data(zbin, monitor = True):
-    s = serial.Serial(port_name)
-    s.baudrate = 115200;
+    s = serial.Serial(port_name, 115200, timeout=1)
+    #s.baudrate = 115200;
     data_loaded = False
     msg=b""
     while((not data_loaded) or monitor):
         msg = s.readline()
-        print(msg)
+        if len(msg)>0:
+            print(msg)
         if "Give length" in str(msg):
             print(".. Giving length ..")
             s.write(struct.pack('<I', len(zbin))) # send length as little endian
