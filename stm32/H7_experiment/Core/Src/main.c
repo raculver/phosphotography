@@ -888,7 +888,8 @@ uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index){
 		word |= (uint32_t)data[byte_index + 1] << 8; //append the next byte to the word (left shift by a byte)
 	}
 
-	return (word >> offset & 0x07);			// shift right by the number of bits, then AND with 00000111
+	//return (word >> offset & 0x07);			// shift right by the number of bits, then AND with 00000111
+	return ((word >> offset) & 0x07U) * 29U / 7U;
 }
 
 /* USER CODE END 4 */

@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 import serial
 import struct
+import numpy as np
 from time import sleep
 
 Z_BYTES_SIZE = 18750; ## will use 3 bit numbers 18750 * 8 /3 = 50 kS
@@ -12,6 +13,19 @@ def image_to_raster_pattern(img_path, show = False, out_shape = (240,180), retra
     orig_width, orig_height = out_shape
     img = cv2.imread(img_path)
     img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    
+    # increase contrast
+#    gamma = 2.0
+#    img = np.clip(255.0 * (img/255.0) ** gamma, 0, 255).astype(np.uint8)
+    if True:
+        lo = np.percentile(img, 5)
+        hi = np.percentile(img, 75)
+        img = 255.0 * (img.astype(np.float32) - lo) / (hi-lo)
+        img = np.clip(img, 0, 255).astype(np.uint8)
+    
+    # invert
+    img = np.clip(255-img, 0, 255).astype(np.uint8)    
+    
     out_shape_retrace = np.array([orig_height, orig_width*1.1],dtype = int)
     retr_width = out_shape_retrace[1]
     img_onscreen = cv2.resize(img, out_shape)
