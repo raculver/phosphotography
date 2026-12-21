@@ -148,7 +148,6 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
   HelloWorld();
-
   SetupDMAs();
   StartBrrt();
 
@@ -691,8 +690,8 @@ void PWM_DMA_ErrorCallback(DMA_HandleTypeDef *hdma){
 
 // Debug functions
 void HelloWorld(){
-	const uint8_t hello_msg[] = "STM32 Booting\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)hello_msg, sizeof(hello_msg) - 1, 1000);
+	const uint8_t msg[] = "STM32 Booting\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg, sizeof(msg) - 1, 1000);
 }
 
 /* USER CODE END 4 */
@@ -737,8 +736,8 @@ void Error_Handler(void)
   __disable_irq();
   while (1)
   {
-	const uint8_t hello_msg[] = "Error\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)hello_msg, sizeof(hello_msg) - 1, 1000);
+	const uint8_t msg[] = "Error\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg, sizeof(msg) - 1, 1000);
   }
   /* USER CODE END Error_Handler_Debug */
 }
