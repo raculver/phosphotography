@@ -83,15 +83,15 @@ void ReceiveNextMessage();
 void ReceiveSettings();
 void PrepareData();
 void PrepareData_x(uint32_t offset);
-void PrepareData_y(uint32_t start, uint32_t count);
-void PrepareData_z(uint32_t start, uint32_t count);
+void PrepareData_y(uint32_t offset);
+void PrepareData_z(uint32_t offset);
 uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-#define CHECKER_BOARD_TEST
+//#define CHECKER_BOARD_TEST
 
 #define DAC_BUFFER_SIZE 1024
 uint32_t sample_index_x = 0;
@@ -111,6 +111,7 @@ const uint32_t MOST_LENGTH = HEIGHT*WIDTH_RETRACE;
 const uint32_t TOTAL_LENGTH = MOST_LENGTH + RETRACE;
 uint32_t z_value_3bit_count = Z_VAL_STORE_SIZE * 8 / 3; // 3bit count
 uint32_t z_used_bytes = 0; //... actual number of bytes being sent over UART
+uint32_t nSamps = 0; //actual number of samps loaded
 uint8_t z_value_store[Z_VAL_STORE_SIZE]; // 50k x 3 bit samples.
 uint8_t data_loaded = 0;
 
@@ -655,26 +656,23 @@ void Register_PWM_DMA(){
 	}
 #else
 	void FillDACBuffer_x(uint32_t start, uint32_t count){
-		uint32_t nSamps = (uint32_t)z_value_store*8U/3U;
 		for (uint32_t i = 0; i < count; i++){
 			uint32_t idx = start + i;
-			buffer_x[idx % DAC_BUFFER_SIZE] = sample_array_x[ idx % nSamps];
+			buffer_x[idx % DAC_BUFFER_SIZE] = sample_array_x[ idx % MAX_SAMPLES];
 		}
 	}
 
 	void FillDACBuffer_y(uint32_t start, uint32_t count){
-		uint32_t nSamps = (uint32_t)z_value_store*8U/3U;
 		for (uint32_t i = 0; i < count; i++){
 			uint32_t idx = start + i;
-			buffer_y[idx % DAC_BUFFER_SIZE] = sample_array_y[ idx % nSamps];
+			buffer_y[idx % DAC_BUFFER_SIZE] = sample_array_y[ idx % MAX_SAMPLES];
 		}
 	}
 
 	void FillDMABuffer_z(uint32_t start, uint32_t count){
-		uint32_t nSamps = (uint32_t)z_value_store*8U/3U;
 		for (uint32_t i = 0; i < count; i++){
 			uint32_t idx = start + i;
-			buffer_z[idx % DAC_BUFFER_SIZE] = sample_array_z[ idx % nSamps];
+			buffer_z[idx % DAC_BUFFER_SIZE] = sample_array_z[ idx % MAX_SAMPLES];
 		}
 	}
 #endif
@@ -796,8 +794,18 @@ void ReceiveSettings(){
 	if (HAL_UART_Receive(&huart3, (uint8_t*)&z_used_bytes, 4, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
 	if (z_used_bytes > Z_VAL_STORE_SIZE){
 		Error_Handler();
+		nSamps = 0U;
 		return;
 	};
+
+	nSamps = (uint32_t)z_value_store*8U/3U;
+//	if (nSamps != TOTAL_LENGTH){
+//		// TODO... total length is hard coded at the moment.
+//		uint8_t msg[] = "Sample count mismatch\r\n";
+//		HAL_UART_Transmit(&huart3, (uint8_t*)msg, sizeof(msg) - 1, 1000);
+//
+//		Error_Handler();
+//	};
 
 	uint8_t msg_load_start[] = "Load data\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_start, sizeof(msg_load_start) - 1, 1000);
@@ -810,36 +818,17 @@ void ReceiveSettings(){
 
 // Data Loading
 void PrepareData(){
-
-	uint8_t msg0[] = "Load 0\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg0, sizeof(msg0) - 1, 1000);
-
 	PrepareData_x(0);
-
-	uint8_t msg1[] = "Load 1\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg1, sizeof(msg1) - 1, 1000);
-
-	//PrepareData_y(0, nSamps);
-
-	uint8_t msg2[] = "Load 2\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg2, sizeof(msg2) - 1, 1000);
-
-	//PrepareData_z(0, nSamps);
-
-	uint8_t msg3[] = "Load 3\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg3, sizeof(msg3) - 1, 1000);
-
+	PrepareData_y(0);
+	PrepareData_z(0);
 }
 
 void PrepareData_x(uint32_t offset){
-	//uint32_t nSamps = (uint32_t)z_value_store*8U/3U;
 
 	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_x[i % MAX_SAMPLES] = 0;
+		sample_array_x[i] = 0;
 	}
 
-	uint8_t msg0[] = "sample_array_x Initialised 0\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg0, sizeof(msg0) - 1, 1000);
 
 	for (uint32_t i=0; i < MAX_SAMPLES; i++){
 		uint16_t val;
@@ -853,22 +842,19 @@ void PrepareData_x(uint32_t offset){
 		else{
 			val = 0; // this is the retrace period per scan
 		}
-		sample_array_x[(offset + i)] = val;
+		sample_array_x[(offset + i)%MAX_SAMPLES] = val;
 	}
-
-	uint8_t msg1[] = "Finish sample_array_x population\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg1, sizeof(msg1) - 1, 1000);
 }
 
-void PrepareData_y(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < DAC_BUFFER_SIZE; i++){
-		sample_array_y[i % DAC_BUFFER_SIZE] = 0;
+void PrepareData_y(uint32_t offset){
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		sample_array_y[i] = 0;
 	}
 
-	for (uint32_t i=0; i < count; i++){
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
 		uint16_t val;
-		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
-			val = 4095U * ((start + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
+		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
+			val = 4095U * ((offset + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
 			//val = 4095U * i / (count -1);
 			if (val > 4095){
 				val = 0; // this is the retrace period per row
@@ -877,20 +863,18 @@ void PrepareData_y(uint32_t start, uint32_t count){
 		else{
 			val = 0; // this is the retrace period per scan
 		}
-		sample_array_y[(start + i) % DAC_BUFFER_SIZE] = val;
+		sample_array_y[(offset + i) % MAX_SAMPLES] = 4095U-val;
 	}
 }
 
-void PrepareData_z(uint32_t start, uint32_t count){
-	for (uint32_t i=0; i < DAC_BUFFER_SIZE; i++){
-		sample_array_z[i % DAC_BUFFER_SIZE] = 0;
+void PrepareData_z(uint32_t offset){
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		sample_array_z[i] = 0;
 	}
 
-
-	for (uint32_t i=0; i < count; i++){
-		//uint8_t val = Convert3BitBufferTo8Bit(z_value_store, z_samp_idx ++ % z_value_3bit_count);
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
 		uint8_t val = Convert3BitBufferTo8Bit(z_value_store, i % z_value_3bit_count);
-		sample_array_z[(start + i) % DAC_BUFFER_SIZE] = (uint32_t)val;
+		sample_array_z[(offset + i) % MAX_SAMPLES] = (uint32_t)val;
 	}
 }
 
