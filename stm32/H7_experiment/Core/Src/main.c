@@ -158,8 +158,9 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	idle_cpu_ctr++;
     /* USER CODE END WHILE */
-	idle_cpu_ctr ++;
+
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
