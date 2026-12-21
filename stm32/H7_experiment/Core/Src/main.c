@@ -583,25 +583,41 @@ void Register_PWM_DMA(){
 }
 
 // buffer filling
+
+//#define RASTER_SIZE 128U
+#define RASTER_SIZE 256U
+
+#define RASTER_MASK (RASTER_SIZE - 1U)
+#define DAC_MAX (4096U / RASTER_SIZE)
+
 void FillDACBuffer_x(uint32_t start, uint32_t count){
     for (uint32_t i = 0; i < count; i++){
-        uint32_t index = (start + i) % 128U;
-        buffer_x[(start + i) % DAC_BUFFER_SIZE] = index * 32U;
+        uint32_t n = start + i;
+        uint32_t x = n % RASTER_SIZE;
+
+        buffer_x[n % DAC_BUFFER_SIZE] = x * DAC_MAX;
     }
 }
 
 void FillDACBuffer_y(uint32_t start, uint32_t count){
     for (uint32_t i = 0; i < count; i++){
-        uint32_t index = ((start + i) / 256U) % 256U;
-        buffer_y[(start + i) % DAC_BUFFER_SIZE] = index * 16U;
+        uint32_t n = start + i;
+        uint32_t y = (n / RASTER_SIZE) % RASTER_SIZE;
+
+        buffer_y[n % DAC_BUFFER_SIZE] = y * DAC_MAX;
     }
 }
 
 void FillDMABuffer_z(uint32_t start, uint32_t count){
     for (uint32_t i = 0; i < count; i++){
-        uint32_t index = (start + i) % 65536U;
-        buffer_z[(start + i) % DAC_BUFFER_SIZE] =
-            (uint32_t)(((uint64_t)index * 30U) / 65536U);
+        uint32_t n = start + i;
+
+        uint32_t x = n % RASTER_SIZE;
+        uint32_t y = (n / RASTER_SIZE) % RASTER_SIZE;
+
+        uint32_t val = (((x / 8U) + (y / 8U)) % 2U) ? 29U : 0U;
+
+        buffer_z[n % DAC_BUFFER_SIZE] = val;
     }
 }
 
