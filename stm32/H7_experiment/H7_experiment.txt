@@ -1,0 +1,78 @@
+Configuration	H7_experiment
+STM32CubeMX 	6.18.1
+Date	12/21/2026
+MCU	STM32H753ZITx
+
+
+
+PERIPHERALS	MODES	FUNCTIONS	PINS
+DAC1	only external pin	DAC1_OUT1	PA4
+DAC1	only external pin	DAC1_OUT2	PA5
+SYS	SysTick	SYS_VS_Systick	VP_SYS_VS_Systick
+TIM2	Internal Clock	TIM2_VS_ClockSourceINT	VP_TIM2_VS_ClockSourceINT
+TIM2	PWM Generation CH1	TIM2_CH1	PA15 (JTDI)
+TIM4	Trigger Mode	TIM4_VS_ControllerModeTrigger	VP_TIM4_VS_ControllerModeTrigger
+TIM4	ITR1	TIM4_VS_ClockSourceITR	VP_TIM4_VS_ClockSourceITR
+TIM4	Internal Clock	TIM4_VS_ClockSourceINT	VP_TIM4_VS_ClockSourceINT
+TIM5	PWM Generation CH1	TIM5_CH1	PA0
+USART3	Asynchronous	USART3_RX	PB11
+USART3	Asynchronous	USART3_TX	PB10
+
+
+
+Pin Nb	PINs	FUNCTIONs	LABELs
+34	PA0	TIM5_CH1	
+40	PA4	DAC1_OUT1	x (DAC1_OUT1)
+41	PA5	DAC1_OUT2	y (DAC1_OUT2)
+69	PB10	USART3_TX	
+70	PB11	USART3_RX	
+110	PA15 (JTDI)	TIM2_CH1	z PWM (TIM2_CH1)
+PERIPHERALS	MODES	FUNCTIONS	PINS
+DAC1	only external pin	DAC1_OUT1	PA4
+DAC1	only external pin	DAC1_OUT2	PA5
+SYS	SysTick	SYS_VS_Systick	VP_SYS_VS_Systick
+TIM2	Internal Clock	TIM2_VS_ClockSourceINT	VP_TIM2_VS_ClockSourceINT
+TIM2	PWM Generation CH1	TIM2_CH1	PA15 (JTDI)
+TIM4	Trigger Mode	TIM4_VS_ControllerModeTrigger	VP_TIM4_VS_ControllerModeTrigger
+TIM4	ITR1	TIM4_VS_ClockSourceITR	VP_TIM4_VS_ClockSourceITR
+TIM4	Internal Clock	TIM4_VS_ClockSourceINT	VP_TIM4_VS_ClockSourceINT
+TIM5	PWM Generation CH1	TIM5_CH1	PA0
+USART3	Asynchronous	USART3_RX	PB11
+USART3	Asynchronous	USART3_TX	PB10
+
+
+
+Pin Nb	PINs	FUNCTIONs	LABELs
+34	PA0	TIM5_CH1	
+40	PA4	DAC1_OUT1	x (DAC1_OUT1)
+41	PA5	DAC1_OUT2	y (DAC1_OUT2)
+69	PB10	USART3_TX	
+70	PB11	USART3_RX	
+110	PA15 (JTDI)	TIM2_CH1	z PWM (TIM2_CH1)
+
+
+
+SOFTWARE PROJECT
+
+Project Settings : 
+Project Name : H7_experiment
+Project Folder : C:\Users\myriad\git\phosphotography\stm32\H7_experiment
+Toolchain / IDE : EWARM V8.50
+Firmware Package Name and Version : STM32Cube FW_H7 V1.13.1
+
+
+Code Generation Settings : 
+STM32Cube MCU packages and embedded software packs : Copy all used libraries into the project folder
+Generate peripheral initialization as a pair of '.c/.h' files per peripheral : No
+Backup previously generated files when re-generating : No
+Delete previously generated files when not re-generated : Yes
+Set all free pins as analog (to optimize the power consumption) : No
+
+
+Toolchains Settings : 
+Compiler Optimizations : 
+
+
+
+
+

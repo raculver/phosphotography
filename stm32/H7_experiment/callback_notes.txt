@@ -1,0 +1,71 @@
+Tim2 and Tim4 chosen following STM32H753xI datasheet:
+Table 5. Timer feature comparison
+
+APB1 (D2) governs Tim2 and Tim4 (RM0433 Reference manual Table 8. Register boundary addresses)
+
+USART3 for USB comms. UM2407 User manual. Table 10, VIRTUAL COM PORT. I had to manually switch the pins to PD8 and 9 in cube MX. It was using PB10 and 11 by default. From the table you can see that the PD8/9 are the correct pins.
+
+RM0433 Reference manual Table 341: TIMx internal trigger connection
+shows Tim4 slaved to Tim2 over ITR1
+
+void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+    // Channel 1 transfer complete
+}
+
+void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+    // Channel 1 half transfer complete
+}
+
+void HAL_DAC_ErrorCallbackCh1(DAC_HandleTypeDef *hdac)
+{
+    // Channel 1 error
+}
+
+
+One important detail: enable the CCR1 preload feature. ("Output compare preload") This means a newly transferred compare value is held until the next update event, avoiding mid-period changes to the active PWM waveform.
+
+Use Tim2 Up event with output compare preloaded so that we can work with 1 DMA event every PWM period.
+
+HAL_DMA_Start_IT(
+    &hdma_tim2_up,
+    (uint32_t)pwm_samples,
+    (uint32_t)&TIM2->CCR1,
+    sample_count
+);
+
+
+Aim for this sequence:
+1 Populate all three DMA buffers.
+2 Configure and enable all three DMA streams.
+3 Preload the first DAC samples into the DAC data holding registers.
+4 Configure TIM4 as the slave timer, ready to receive TIM2's trigger.
+5 Reset both timer counters.
+6 Start TIM4 in slave mode.
+7 Start TIM2 (the master).
+
+Will need to configure phase offset between tim4 and tim2.
+- the DAC fires after the first tick of Tim4 but tim4 fires after the first tick of tim2
+- could potentially offset TIM4's counter (CNT), while also shifting the start point of the DAC buffer, I guess.
+
+There's another potential trap: the Cortex-M7 data cache. The H753 has a data cache, and DMA doesn't automatically maintain cache coherency.
+
+SRAM allocation (all DMA1 accessible) (look at the bus matrix, Figure 3 of datasheet STM32H753xI)
+z: AXI SRAM - 512 KB, 50k * 4 (32-bit) 200 kB
+x: SRAM1 - 128KB total, 50k * 1 byte (8-bit)
+y: SRAM2 - 128KB total, 50k * 1 byte (8-bit)
+
+
+Configuring the DMA for the PWM.
+
+The PWM for Tim2 CH1 will use Tim4_Up dma requests (DMA1 stream 0)
+
+HAL_DMA_Start_IT(
+    &hdma_tim4_up,
+    (uint32_t)z_samples,
+    (uint32_t)&TIM2->CCR1,
+    50000
+);
+
+__HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE);
