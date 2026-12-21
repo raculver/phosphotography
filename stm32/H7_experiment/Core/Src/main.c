@@ -67,7 +67,17 @@ static void MX_TIM2_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
-
+void SetupDMAs();
+void Register_PWM_DMA();
+void FillDACBuffer_x(uint32_t start, uint32_t count);
+void FillDACBuffer_y(uint32_t start, uint32_t count);
+void FillDMABuffer_z(uint32_t start, uint32_t count);
+void Init_BufferLoad();
+void StartBrrt();
+void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma);
+void PWM_DMA_HalfCpltTransferCallback(DMA_HandleTypeDef *hdma);
+void PWM_DMA_ErrorCallback(DMA_HandleTypeDef *hdma);
+void HelloWorld();
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -95,23 +105,6 @@ volatile uint32_t x_callback_count = 0;
 volatile uint32_t y_callback_count = 0;
 volatile uint32_t z_callback_count = 0;
 
-void Init_BufferLoad();
-void SetupDMAs();
-void StartBrrt();
-void FillDACBuffer_x(uint32_t start, uint32_t count);
-void FillDACBuffer_y(uint32_t start, uint32_t count);
-void FillDMABuffer_z(uint32_t start, uint32_t count);
-
-// Custom PWM callbacks for PWM DMA
-void Register_PWM_DMA();
-void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma);
-void PWM_DMA_HalfCpltTransferCallback(DMA_HandleTypeDef *hdma);
-void PWM_DMA_ErrorCallback(DMA_HandleTypeDef *hdma);
-
-void HelloWorld(){
-	const uint8_t hello_msg[] = "STM32 Booting\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)hello_msg, sizeof(hello_msg) - 1, 1000);
-}
 /* USER CODE END 0 */
 
 /**
@@ -166,7 +159,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+	idle_cpu_ctr ++;
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
@@ -533,6 +526,174 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
+// setup DMAS
+void SetupDMAs(){
+	Register_PWM_DMA();
+	Init_BufferLoad();
+
+	// configure DMAs
+	if(HAL_DAC_Start_DMA(
+			&hdac1,
+			DAC_CHANNEL_1,
+			(uint32_t*)buffer_x,
+			DAC_BUFFER_SIZE,
+			DAC_ALIGN_12B_R
+	) != HAL_OK){
+		Error_Handler();
+	}
+
+	if(HAL_DAC_Start_DMA(
+			&hdac1,
+			DAC_CHANNEL_2,
+			(uint32_t*)buffer_y,
+			DAC_BUFFER_SIZE,
+			DAC_ALIGN_12B_R
+	) != HAL_OK){
+		Error_Handler();
+	}
+
+	if(HAL_DMA_Start_IT(
+		&hdma_tim4_up,
+		(uint32_t)buffer_z,
+		(uint32_t)&htim2.Instance->CCR1,
+		DAC_BUFFER_SIZE
+	) != HAL_OK){
+		Error_Handler();
+	}
+}
+
+void Register_PWM_DMA(){
+	HAL_DMA_RegisterCallback(
+		&hdma_tim4_up,
+		HAL_DMA_XFER_CPLT_CB_ID,
+		PWM_DMA_CpltTransferCallback
+	);
+
+	HAL_DMA_RegisterCallback(
+		&hdma_tim4_up,
+		HAL_DMA_XFER_HALFCPLT_CB_ID,
+		PWM_DMA_HalfCpltTransferCallback
+	);
+
+	HAL_DMA_RegisterCallback(
+			&hdma_tim4_up,
+			HAL_DMA_XFER_ERROR_CB_ID,
+			PWM_DMA_ErrorCallback
+	);
+}
+
+// buffer filling
+void FillDACBuffer_x(uint32_t start, uint32_t count){
+	for (uint32_t i=0; i < count; i++){
+		uint16_t val = (32U*(start + i))%4096U;
+
+		buffer_x[(start + i )% DAC_BUFFER_SIZE] = val;
+	}
+}
+
+void FillDACBuffer_y(uint32_t start, uint32_t count){
+	for (uint32_t i=0; i < count; i++){
+		uint16_t val = ((32U* (start + i)) / 256U)%4096U;
+
+		buffer_y[(start + i )% DAC_BUFFER_SIZE] = val;
+	}
+}
+
+void FillDMABuffer_z(uint32_t start, uint32_t count){
+	for (uint32_t i=0; i < count; i++){
+		uint32_t val = ((32U*(start + i))%4096U)%30U;;
+		buffer_z[(start + i )% DAC_BUFFER_SIZE] = val;
+	}
+}
+
+// Initial loading of buffer
+void Init_BufferLoad(){
+	FillDACBuffer_x(0, DAC_BUFFER_SIZE);
+	sample_index_x = DAC_BUFFER_SIZE;
+
+	FillDACBuffer_y(0, DAC_BUFFER_SIZE);
+	sample_index_y = DAC_BUFFER_SIZE;
+
+	FillDMABuffer_z(0, DAC_BUFFER_SIZE);
+	sample_index_z = DAC_BUFFER_SIZE;
+}
+
+// start counting
+void StartBrrt(){
+	if (HAL_TIM_Base_Start(&htim4) != HAL_OK){Error_Handler();}
+	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
+}
+
+
+// DMA Callbacks
+void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
+	sample_index_x += DAC_BUFFER_SIZE/2;
+	x_callback_count ++;
+}
+
+void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
+	sample_index_x += DAC_BUFFER_SIZE/2;
+	x_callback_count ++;
+}
+
+void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
+	sample_index_y += DAC_BUFFER_SIZE/2;
+	y_callback_count ++;
+}
+
+void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
+	sample_index_y += DAC_BUFFER_SIZE/2;
+	y_callback_count ++;
+}
+
+void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma){
+	if (hdma == &hdma_tim4_up){
+		FillDMABuffer_z(sample_index_z, DAC_BUFFER_SIZE/2);
+		sample_index_z += DAC_BUFFER_SIZE/2;
+		z_callback_count ++;
+	}
+}
+
+void PWM_DMA_HalfCpltTransferCallback(DMA_HandleTypeDef *hdma){
+	if (hdma == &hdma_tim4_up){
+		FillDMABuffer_z(sample_index_z, DAC_BUFFER_SIZE/2);
+		sample_index_z += DAC_BUFFER_SIZE/2;
+		z_callback_count ++;
+	}
+}
+
+// DMA Error Handlers
+void HAL_DAC_ErrorCallbackCh1(DAC_HandleTypeDef *hdac){
+	Error_Handler();
+}
+
+void HAL_DACEx_ErrorCallbackCh2(DAC_HandleTypeDef *hdac){
+	Error_Handler();
+}
+
+void HAL_DACEx_DMAUnderrunCallbackCh2(DAC_HandleTypeDef *hdac){
+	Error_Handler();
+}
+
+void HAL_DAC_DMAUnderrunCallbackCh1(DAC_HandleTypeDef *hdac){
+	Error_Handler();
+}
+
+void PWM_DMA_ErrorCallback(DMA_HandleTypeDef *hdma){
+	Error_Handler();
+}
+
+
+// Debug functions
+void HelloWorld(){
+	const uint8_t hello_msg[] = "STM32 Booting\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)hello_msg, sizeof(hello_msg) - 1, 1000);
+}
+
 /* USER CODE END 4 */
 
  /* MPU Configuration */
@@ -571,10 +732,12 @@ void MPU_Config(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
+  /* User may add their own implementation to report the HAL error return state */
   __disable_irq();
   while (1)
   {
+	const uint8_t hello_msg[] = "Error\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)hello_msg, sizeof(hello_msg) - 1, 1000);
   }
   /* USER CODE END Error_Handler_Debug */
 }
