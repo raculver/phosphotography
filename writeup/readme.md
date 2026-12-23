@@ -27,9 +27,8 @@ For some reason I had an STM32 Nucleo F446RE in my posession (it was my first ST
 
 ![alt text]("images/NUCLEO-F446RE.jpg" "Title")
 
-| Month | Savings |
+| Feature | Specs |
 | -------- | ------- |
-|Microcontroller | STM32F446RET6 |
 | CPU | ARM Cortex-M4 |
 | Clock | 180 MHz |
 | DAC | 2x Channels, 12-bit |
@@ -104,7 +103,7 @@ The aproach for DMA-writing to CCR1 is different from the DMA approach used for 
 __HAL_TIM_ENABLE_DMA(&htim2, TIM_DMA_UPDATE); 
 ```
 
-to the code to enable the timer to actually be able to perform the DMA requests. You don't need this if you're only using the timer to trigger DAC (the method the DAC uses is different, apparently). This makes me incredibly unhappy. but it's worth rememebering because it simply won't work otherwise.
+to the code to enable the timer to actually be able to perform the DMA requests. I believe the reason I had to do this is because I use `HAL_DMA_Start_IT` to start the timer, rather than `HAL_TIM_Base_Start_DMA` (which itself contains the `__HAL_TIM_ENABLE_DMA` line). I don't need this if only using the timer to trigger DAC (the method the DAC uses is different, apparently).
 
 This version of the repo has the relevant channels and DMAs configured:
 
@@ -222,18 +221,225 @@ while (1){
 
 These symptoms indicated that the ARM Cortex-M4 was being 100% utilised by servicing the DMA requests. In hindsight, my clock settings for this stage of the project were 80 MHz across the board. I would have been able to more than double the clock to the Cortex System Timer (max available for this board is 180 MHz). This may have fixed most of my problems, but I had naively assumed up to now that the board is a 180 MHz board, so the CPU is chucking data around at 180 MHz, right?.. nope. I had configured the processor to 80 MHz.
 
-![alt text]("images/cubemx.png" "Title")
+![alt text]("images/clocks_80MHz.png" "Title")
 
 As someone doing a programming project, I expected most of my problems would be lurking in the code itself, and when I said earlier that I spent far more time than I expected fixing problems in STM32 Cube MX, this is the kind of thing I meant. The configuration of the board is everything. If the STM32 learning curve is a cliff face, people new to the STM32 should know that CubeMX is your preparation for the climb.
 
 I believed that I was out of options with the STM32 Nucleo F446RE, so reached out to my other board I had on my shelf... The much more capable (and more expensive) STM32 Nucleo H753ZI, with its 480 MHz Cortex M7.
 
 ## Part 2: Getting More Serious with the STM32 Nucleo H753ZI
+I had decided to the Nucleo H753ZI, which had considerably better specs than the F446RE.
 
-### Peripheral Configuration
+![alt text]("images/NUCLEO-H753ZI.jpg" "Title")
 
-I had decided to move from the Nucleo F446RE to the Nucleo H753ZI. As mentioned in the previous part, this was my first time using an STM32, and through multiple failed avenues, I had learnt a considerable amount about the STM32, and one thing I had learnt was crucial: GET THE CONFIGURATION IN CUBE MX RIGHT.
+| Feature | F446RE | H753ZI |
+| -------- | ------- | ------- |
+| CPU | ARM Cortex-M4 | ARM Cortex-M7 |
+| Clock | 180 MHz | 480 MHz |
+| DAC | 2x Channels, 12-bit | 2x Channels, 12-bit |
+| Flash Memory | 512 kB | 2 MB |
+| SRAM | 128 kB | 1 MB |
+
+### Peripheral Configuration and Reading Datasheets
+
+As mentioned in the previous part, this was my first time using an STM32, and through multiple failed avenues, I had learnt a considerable amount about the STM32, and one thing I had learnt was crucial: GET THE CONFIGURATION IN CUBE MX RIGHT.
 
 At this point I spent maybe 3 hours in Cube MX exploring all the options and reading and trying to understand the documentation that people use when designing STM32 applications.
 
-- 
+The documents I found useful:
+- [reference link][1] STM32H753xI Datasheet
+- [reference link][2] RM0433 Reference Manual
+- [reference link][3] UM2407 User Manual
+
+### Choosing Timers
+
+The Nucleo H753ZI board comes with what appears to be a total of 20 timers... because of course it does. What is fascinating is that not all timers are equal. Some timers can generate DMA requests and some cant. Different timers have different timing bit-depth, and some timers have more channels than others. These options can be navigated with Table 5 of the datasheet [1].
+
+![alt text]("images/timers_H7.png" "Title")
+
+For this project, I chose TIM2 as my PWM clock and TIM4 as my clock that generates my DMA requests. The reason for needing two clocks is that my PWM clock needs to tick 8 times faster than the clock triggering my DMA requests to enable me to use the PWM duty cycle to modulate the intensity of each pixel, as described in Part 1.
+
+Why not use TIM2 and TIM5, you ask? Well, that's a good quesiton. They have the highest spec and are indended to be everyone's primary choice for timing. Why wouldn't you use them?
+
+The reason comes down to me needing to synchronise the two timers. Previously, I had been starting both timers for DAC (x,y) and PWM (z) using software timing. This creates some unpredictable delay beween the pixel scan and the intensity modulation. To properly synchronise these timers, one needs to use "slave mode" on the Timer configuration. To use this, a trigger source is required, and the options are a bunch of weird shit labelled stuff like "ITR1", "ITR2" etc.. What are these, I asked? Well these are the Internal Trigger (ITR) options. If I had actually RTFM'ed the 3300 page manual, I would already know that ITR1 is obviously the setting that slaves TIM4 to TIM2 (But seriously, there's a whole section of it in the manual and the tables give all the info you need (if you can find it, that is)).
+
+Here's the relevant table from RM433 [2].
+
+![alt text]("images/ITR_choice.png" "Title")
+
+As you can see, it's actually not possible to slave TIM2 to TIM5 or vice-versa, but it is possible with TIM2 and TIM4, hence my selection of these timers. In some cases, this might mean a compromise on timer bit depth for timer co-synchronisation.
+
+The timer configuration for driving the DAC and TIM2-CH1 CCR1 DMA (the DMA that sets the Z-channel PWM duty cycle register) are shown in the diagram below. It may seem convoluted to trigger the PWM DMA for TIM2 with TIM4, but the reason I took this approach is that the number of samples in all three (x,y,z) channels will be identical. CCR1 (z) needs to be updated every time (x,y) update. Hence, we have this weird dependency loop. 
+
+Remember that despite spending all this time in CubeMX configuring things, you still need to manually enable the timer's ability to trigger the type of DMA request that we're using here. The fugly function call to do this is (see my note on the `HAL_DMA_Start_IT` approach):
+
+```
+__HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE); 
+```
+
+The timing design I ended up using is shown below.
+
+![alt text]("images/timing_diagram_h7.png" "Title")
+
+A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, becuase the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
+
+Another important but fiddly consideration (probably not a factor here, but something worth thinking about) is the CCR1 "output compare preload" option for the Tim2-CH1 PWM channel. Enabling the preload option means that the compare value (that dictates the duty cycle: whether the PWM voltage output is high or low) is stored prior to the period start, so if we overwrite CCR1 during a period, the duty cycle doesn't instantly change the active waveform for this PWM period. An alternative route is to offset one timer's CNT register prior to starting TIM2, but I prefer the ring buffer offset option.
+
+To replicate what I was using in Part 1 with the Nucleo F446RE, I used the following clock, period and prescaler settings.
+
+| Timer | Bus Clock (APB1) | Prescaler | Period | Freq |
+| -------- | ------- |
+| TIM2 | 240 MHz | 0 | 29 | 8 MHz |
+| TIM4 | 240 MHz | 0 | 239 | 1 MHz |
+
+As with Part 1, you can tell which Advanced Peripheral Bus (APB) the timers are on by consulting the RM0433 document, Table 8 [2].  
+
+![alt text]("images/busses_H753ZI.png" "Title")
+
+The STM32 clock configuration screen is too large to add here, but just know the APB1 timer was set to 240 MHz.
+
+In hindsight, I'm not a fan of the awkward period durations. A period of 30 isn't nicely divisible for my 3-bit number approach that I had been using previously. [TODO] I will also be able later to increase the z bit depth, given that I have a longer PWM period to play with.
+
+### Configuring UART
+
+The board comes with 4 UART and 4 USART peripherals. I'm not really sure what the difference is between UART and USART, but I do know that I struggled for a while to get my STM32 talking to my Python code over the COM port.
+
+![alt text]("images/USART_H7.png" "Title")
+
+The reason was because I had chosen USART1. A peek in the UM2407 User Manual [3] has a whole section on Virtual COM port (VCP), and Table 10 revealed that USART3 was the correct peripheral to be using. What was really weird was that enabling USART3 in Cube MX didn't actually work right away. I had to manually set the pins I was using to PD8 and PD9. By default it had set these to PB10 and PB11! It just goes to show the wits you have to have about you when using the STM32.
+
+### Memory Management Engineering
+
+One problem I had in Part 1 was that I just didn't have enough SRAM for even one image, whilst I largely solved this problem, moving to a board with more headroom would allow me to explore higher resolutions / bit depths later.
+
+What I found interesting learning about SRAM was that although the Nucleo H753ZI nominally has 1 MB of SRAM, that SRAM isn't all in one place. It's actually distributed across different busses and different bus matrices, as shown in the bus matrix diagram from Figure 3 of the datasheet [1].
+
+![alt text]("images/bus_matrix_H7.png" "Title")
+
+What the diagram shows is that we get three chunks of SRAM in the APB D2 domain, then we get a big block of AXI SRAM in the advanced extensible interface (AXI) D1 domain.
+
+When dealing with large data, we can deliberately cho
+
+Consulting the text in Section 2.4 "Embedded SRAM" of RM0433 [2], the The addresses of SRAMs 1-3 are consecutive, so they can be used contiguously. AXI SRAM has a completely different address, so SRAMs aren't interchangable.
+
+By default the compiler will make the program shove runtime variables into the AXI SRAM (512 kB). For fun, I wanted to precalculate x and y (which I was unable to do in Part 1 because of SRAM limitations). I would store these in AHB SRAM in D2, while storing the z-values in the AXI SRAM.
+
+To do this, I had to manually modify the linker script (STM32H753ZITX_FLASH.ld). The linker has this section near the top that defines the memory regions:
+
+```
+/* Specify the memory areas */
+MEMORY
+{
+  FLASH (rx)     : ORIGIN = 0x08000000, LENGTH = 2048K
+  DTCMRAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 128K
+  RAM_D1 (xrw)   : ORIGIN = 0x24000000, LENGTH = 512K
+  RAM_D2 (xrw)   : ORIGIN = 0x30000000, LENGTH = 288K
+  RAM_D3 (xrw)   : ORIGIN = 0x38000000, LENGTH = 64K
+  ITCMRAM (xrw)  : ORIGIN = 0x00000000, LENGTH = 64K
+}```
+
+Based on sizes and address (and RTFM'ing section 2.4 of RM0433), we can figure out RAM_D2 is the RAM we want. (Obvious really... RAM on Domain D2). The `.bss` block of this script defines where uninitialised variables end up. This is our typical RAM, and the address and size correspond to the AXI SRAM.
+
+```
+.bss :
+{
+	/* This is used by the startup in order to initialize the .bss section */
+	_sbss = .;         /* define a global symbol at bss start */
+	__bss_start__ = _sbss;
+	*(.bss)
+	*(.bss*)
+	*(COMMON)
+
+	. = ALIGN(4);
+	_ebss = .;         /* define a global symbol at bss end */
+	__bss_end__ = _ebss;
+} >RAM_D1
+```
+
+Adding this block below the `.bss` block defines a new 'section'. Literally, the name for these memory blocks is called a 'section'. `bss` is one section, and `dma_buffer` is the name of this new section.
+
+```
+.dma_buffer (NOLOAD) :
+{
+	. = ALIGN(32);
+	*(.dma_buffer)
+	*(.dma_buffer*)
+	. = ALIGN(32);
+} >RAM_D2
+```
+
+The "NOLOAD" is optional, but it tells the chip to allocate memory, but not to worry about initialising data. This helps reduce the flash size. In my code, I was not initialising the array. If I was, I would eat into flash memory. Not a factor for me with 2 MB flash memory, but it's something worth considering.
+
+To assign variables to `dma_buffer` I had to use the following macro on my large arrays that store the full, precalculated image data for x,y channels:
+```
+__attribute__((section(".dma_buffer"), aligned(32)))
+uint16_t sample_array_x [MAX_SAMPLES];
+__attribute__((section(".dma_buffer"), aligned(32)))
+uint16_t sample_array_y [MAX_SAMPLES];
+```
+
+I left the z image data as default.
+```
+uint16_t sample_array_z [MAX_SAMPLES];
+```
+
+This way, the x and y channels will use the SRAM1 in domain D2, and the z channel will use AXI SRAM. In hindsight, this was probably over-engineered, but hey, I got to learn about linker scripts.
+
+### Figuring Out the Awful Function Names Again
+
+Rather than copying and pasting from my efforts in Part 1, I wanted to explore more of the gazillions of files genereated by CubeMX.
+
+I've pulled out the ones I acutally ended up looking at in more detail
+
+```
+root
+├── Application
+│   └── User
+│       └── Core
+│           ├── main.c					// Main
+│           ├── stm32h7xx_hal_msp.c		// MCU Support Package, defines pins, buffer types etc
+│           └── stm32h7xx_it.c			// Defines interrupt (it) handlers
+│	
+└── Drivers
+    ├── stm32h7xx_hal_dac.c				// Standard DAC peripheral functions
+	├── stm32h7xx_hal_dma.c				// DMA configuration
+    ├── stm32h7xx_hal_uart.c			// UART communication
+    ├── stm32h7xx_hal_tim.c				// Timer configuration
+    └── ...
+```
+These files provide hints on init, start and config functions, such as:
+- `HAL_DAC_Init()`
+- `HAL_DAC_ConfigChannel()`
+- `HAL_DAC_Start_DMA()`
+- `HAL_DMA_Start_IT()`
+- `HAL_DMA_RegisterCallback()`
+- `HAL_TIM_Base_Init`
+- `HAL_TIM_PWM_Init`
+- `HAL_TIM_Base_Start`
+- `HAL_TIM_PWM_Start`
+- `HAL_UART_Init`
+- `HAL_UART_Transmit`
+- `HAL_UART_Receive`
+
+And callback function names like:
+- `HAL_DAC_ConvCpltCallbackCh1()`
+- `HAL_DAC_ConvHalfCpltCallbackCh1()`
+- `HAL_DACEx_ConvCpltCallbackCh2()`
+- `HAL_DACEx_ConvHalfCpltCallbackCh2()`
+- `HAL_DAC_ErrorCallbackCh1()`
+- `HAL_DACEx_ErrorCallbackCh2()`
+- `HAL_DACEx_DMAUnderrunCallbackCh2()`
+- `HAL_DAC_DMAUnderrunCallbackCh1()`
+- `PWM_DMA_CpltTransferCallback()
+- `PWM_DMA_HalfCpltTransferCallback()`
+- `PWM_DMA_ErrorCallback()`
+- `HAL_UART_RxCpltCallback()`
+
+Enough spam, just know that of the gazillions of files, some of them are useful to look at in more detail.
+
+#### 
+
+## References
+- ([1]https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
+- ([2]https://www.st.com/resource/en/reference_manual/rm0433-stm32h742-stm32h743753-and-stm32h750-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf "RM0433 Reference Manual")
+- ([3]https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf "UM2407 User Manual")
