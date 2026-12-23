@@ -482,9 +482,13 @@ I almost lost several hour's worth of work because I used CubeMX to reconfigure 
 
 ## First Image Being Successfully Displayed
 
+<img src="./images/first_image.jpg" alt="The first image being displayed." width="60%"/>
+
 After a good deal of slogging, I finally had my image being displayed! It looked terrible, but the image was being drawn. I used the same technique as in Part 1 with callback counters to detect whether the DMA callbacks were maintaining synchronicity. They were. All three DMA streams. The idle CPU counter in the main while loop was also ticking away nicely.
 
-![alt text]("images/initial_success.png" "Title")
+<video width="80%" controls>
+  <source src="https://github.com/raculver/phosphotography/blob/main/writeup/images/first_image.mp4" type="video/mp4">
+</video>
 
 A few issues / improvements that I have noted for Part 3:
 - The contrast is bad. Part of the problem is that the H753ZI only generates 3.3V on the PWM, but the scope requires 5V for extinction. That said, I know the contrast can improve based on my checkerboard tests. I also have more than 8 bits to play with in my PWM sequence. I also have more AXI-SRAM for z value storage. PWM period to 32 to enable 5-bit shading rather than 3-bit.
