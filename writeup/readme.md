@@ -7,6 +7,8 @@ This is a mostly chronological report of how I carried out this project, and my 
 # Introduction
 The motivation behind this project was that I love playing with my Tektronic 2225 oscilloscope, and I just wanted to find an interesting use case for the Z-modulation feature, which, as far as I know is completely absent on all modern, digital oscilloscopes. For this reason, I decided to start this project, with the goal of rendering images on the oscilloscope screen.
 
+<img src="./images/Tek2225.jpg" alt="USART note in the user guide... only one is for COM port." width="80%"/>
+
 Another motivator for the project was that whilst I had used Arduino microcontrollers before, I had never needed to set up Direct Memory Access (DMA) and DAC buffering with robust hardware timing. These skills would be needed to raster through an image of severals 10'000s of pixels at (at least) 30 Hz. The DMA and hardware timing and synchronisations skills are looking increasingly relevant for my job, so this project couldn't have come at a better time, really.
 
 Also, the idea of rendering images on glowing green phosphor is just fucking cool. So the project went ahead...
@@ -25,7 +27,7 @@ The initial project requirements were (you will see how these became refined as 
 
 For some reason I had an STM32 Nucleo F446RE in my posession (it was my first STM32 and looked like a fun board, so I bought one on a whim). It seemed like a rasonable choice at the time. Two 12-bit DAC channels, a 180 MHz clock and a bunch of other "peripherals" I'd heard of but never consciously used.. UART, SPI, I<sup>2</sup>C etc. Sounds good right? I technically needed a third analogue channel for the z axis, but that's a problem I'd figure out the answer to later.
 
-![alt text]("images/NUCLEO-F446RE.jpg" "Title")
+<img src="./images/NUCLEO-F446RE.jpg" alt="The STM32 NUCLEO F446RE" width="50%"/>
 
 | Feature | Specs |
 | -------- | ------- |
@@ -43,9 +45,9 @@ Firstly, the software. After a quick bit of googling, I downloaded two bits of s
 
 My initial question was "which do I need to download". From a quick search, the Cube MX software came with some graphical user interface, and I assumed this was for coding noobs who are afraid of code, and Cube IDE is for serious people. I was wrong, and you really need both bits of software. I came to find Cube MX is essential for navigating the gazillions of possible configurations that you could use when setting up these boards. I spent much more time in Cube MX configuring things than I would ever have imagined coming into this project. The output of Cube MX is basically a project that you can then import into Cube IDE to then modify for your exact purposes.
 
-The STM32 learning curve turned out to be a cliff wall... you will fall and hurt yourself frequently, but eventually you fidn the route up.
+The STM32 learning curve turned out to be a cliff wall... you will fall and hurt yourself frequently, but eventually you will find the route up.
  
-![alt text]("images/cubemx.png" "Title")
+<img src="./images/cubemx_intro.png" alt="First looks at Cube MX" width="100%"/>
 
 There is also new version of CubeMX "STM32CubeMX2", which targets newer boards and HAL (Hardware Abstraction Layer) libraries that I didn't get into on this project.
 
@@ -69,11 +71,11 @@ With a triangle wave and square PWM wave finally generating, I tried to understa
 
 The prescaler value I used throughout this whole project was zero. The remainder of the equation makes sense: you count a number of clock cycles (defined by the integer $\mbox{Period}$), and you get a resulting frequency. What isn't obvious is that there are many different clock sources used on an STM32, and you need to know which your DAC (or timer) is being driven by. This is the "clock configuration" screen in CubeMX.
 
-![alt text]("images/clocks.png" "Title")
+<img src="./images/clocks_intro.png" alt="Clock configuration screen in Cube MX" width="100%"/>
 
 So what on Earth are we looking at? It turns out that the STM32 Nucelo F446RE uses two APBs (Advanced Peripheral Bus). The timers and DAC will sit on one of these ABPs, and its the clock rate of this ABP that you need to be concerned with. These busses are described in the helpfully-named RM0390 document. This is a 1321 page reference manual (there are many manuals we need to consult...) for the STM32F446xx boards. The critical table appears in Section 2.1.8 "AHB/APB bridges".
 
-![alt text]("images/busses.png" "Title")
+<img src="./images/busses_F446RE.png" alt="F446RE Busses" width="70%"/>
 
 From here, you can see that the DAC and TIM2 timer (the one I happened to be using) sit on the APB1, so this is the clock rate that defines the rate to use in the $f_{timer}$ equation. This is just the rate that DAC updates. The number of DAC samples in the DAC waveform sets the frequency of the triangular wave that is actually seen on the scope:
 
@@ -108,12 +110,12 @@ to the code to enable the timer to actually be able to perform the DMA requests.
 This version of the repo has the relevant channels and DMAs configured:
 
 https://github.com/raculver/phosphotography/blob/3642c0c9e5e70544de985c7f8d9b74819babce45/stm32/Core/Src/main.c
-I 
+
 ## Flash Memory vs SRAM
 
 My initial plan was to create (x,y,z) voltages in Python and send these to the STM32 over USB Serial (UART). One problem I wasn't expecting to run into on this project was that I would struggle fulfil the basic requirement of storing the (x,y,z) data on the board required to display a single image. My test image at this stage was 240 by 180 pixels. I had included a 10% retrace period on each row (completely unnecessary in retrospect), then an aditional row to slew back up the y axis after working the final row. The idea of the retrace period is to give the scope time to scan back to the first position on the row.
 
-![alt text]("images/retrace.png" "Title")
+<img src="./images/retrace.png" alt="Image showing the concept of retrace" width="100%"/>
 
 This came to 180 × (240 + 24 retrace) + 24 retrace = 47544 samples in total, which I wanted to store directly in the DMA ring buffers, and use a timer to loop through the 3 ring buffers in a synchronised manner.
 
@@ -221,7 +223,7 @@ while (1){
 
 These symptoms indicated that the ARM Cortex-M4 was being 100% utilised by servicing the DMA requests. In hindsight, my clock settings for this stage of the project were 80 MHz across the board. I would have been able to more than double the clock to the Cortex System Timer (max available for this board is 180 MHz). This may have fixed most of my problems, but I had naively assumed up to now that the board is a 180 MHz board, so the CPU is chucking data around at 180 MHz, right?.. nope. I had configured the processor to 80 MHz.
 
-![alt text]("images/clocks_80MHz.png" "Title")
+<img src="./images/clocks_80MHz" alt="80 MHz clock settings on the Nucleo F446RE. If only I'd known..." width="100%"/>
 
 As someone doing a programming project, I expected most of my problems would be lurking in the code itself, and when I said earlier that I spent far more time than I expected fixing problems in STM32 Cube MX, this is the kind of thing I meant. The configuration of the board is everything. If the STM32 learning curve is a cliff face, people new to the STM32 should know that CubeMX is your preparation for the climb.
 
@@ -232,7 +234,7 @@ Part 1 was me learning the absolute basics of STM32. At this point, I had starte
 
 I had decided to the Nucleo H753ZI, which had considerably better specs than the F446RE.
 
-![alt text]("images/NUCLEO-H753ZI.jpg" "Title")
+<img src="./images/NUCLEO-H753ZI.jpg" alt="80 MHz clock settings on the Nucleo F446RE. If only I'd known..." width="100%"/>
 
 | Feature | F446RE | H753ZI |
 | -------- | ------- | ------- |
@@ -272,17 +274,21 @@ The documents I found useful:
 
 The Nucleo H753ZI board comes with what appears to be a total of 20 timers... because of course it does. What is fascinating is that not all timers are equal. Some timers can generate DMA requests and some cant. Different timers have different timing bit-depth, and some timers have more channels than others. These options can be navigated with Table 5 of the datasheet [1].
 
-![alt text]("images/timers_H7.png" "Title")
+<img src="./images/timers_H7.png" alt="All the timers that are present on the H753ZI" width="80%"/>
 
 For this project, I chose TIM2 as my PWM clock and TIM4 as my clock that generates my DMA requests. The reason for needing two clocks is that my PWM clock needs to tick 8 times faster than the clock triggering my DMA requests to enable me to use the PWM duty cycle to modulate the intensity of each pixel, as described in Part 1.
 
 Why not use TIM2 and TIM5, you ask? Well, that's a good quesiton. They have the highest spec and are indended to be everyone's primary choice for timing. Why wouldn't you use them?
 
-The reason comes down to me needing to synchronise the two timers. Previously, I had been starting both timers for DAC (x,y) and PWM (z) using software timing. This creates some unpredictable delay beween the pixel scan and the intensity modulation. To properly synchronise these timers, one needs to use "slave mode" on the Timer configuration. To use this, a trigger source is required, and the options are a bunch of weird shit labelled stuff like "ITR1", "ITR2" etc.. What are these, I asked? Well these are the Internal Trigger (ITR) options. If I had actually RTFM'ed the 3300 page manual, I would already know that ITR1 is obviously the setting that slaves TIM4 to TIM2 (But seriously, there's a whole section of it in the manual and the tables give all the info you need (if you can find it, that is)).
+The reason comes down to me needing to synchronise the two timers. Previously, I had been starting both timers for DAC (x,y) and PWM (z) using software timing. This creates some unpredictable delay beween the pixel scan and the intensity modulation. To properly synchronise these timers, one needs to use "slave mode" on the Timer configuration. To use this, a trigger source is required, and the options are a bunch of weird shit labelled stuff like "ITR1", "ITR2" etc..
+
+<img src="./images/timer_config_H7" alt="Timer configurations for the H753ZI" width="100%"/>
+
+What are these, I asked? Well these are the Internal Trigger (ITR) options. If I had actually RTFM'ed the 3300 page manual, I would already know that ITR1 is obviously the setting that slaves TIM4 to TIM2 (But seriously, there's a whole section of it in the manual and the tables give all the info you need (if you can find it, that is)).
 
 Here's the relevant table from RM433 [2].
 
-![alt text]("images/ITR_choice.png" "Title")
+<img src="./images/ITR_choice.png" alt="Internal Trigger Options for Timer Trigger Sources" width="100%"/>
 
 As you can see, it's actually not possible to slave TIM2 to TIM5 or vice-versa, but it is possible with TIM2 and TIM4, hence my selection of these timers. In some cases, this might mean a compromise on timer bit depth for timer co-synchronisation.
 
@@ -296,7 +302,7 @@ __HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE);
 
 The timing design I ended up using is shown below.
 
-![alt text]("images/timing_diagram_h7.png" "Title")
+<img src="./images/timing_diagram_h7.png" alt="The timer triggering architecture I had chosen." width="80%"/>
 
 A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, becuase the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
 
@@ -311,7 +317,7 @@ To replicate what I was using in Part 1 with the Nucleo F446RE, I used the follo
 
 As with Part 1, you can tell which Advanced Peripheral Bus (APB) the timers are on by consulting the RM0433 document, Table 8 [2].  
 
-![alt text]("images/busses_H753ZI.png" "Title")
+<img src="./images/busses_H753ZI.png" alt="The table that describes the peripherals on each bus." width="80%"/>
 
 The STM32 clock configuration screen is too large to add here, but just know the APB1 timer was set to 240 MHz.
 
@@ -321,7 +327,7 @@ In hindsight, I'm not a fan of the awkward period durations. A period of 30 isn'
 
 The board comes with 4 UART and 4 USART peripherals. I'm not really sure what the difference is between UART and USART, but I do know that I struggled for a while to get my STM32 talking to my Python code over the COM port.
 
-![alt text]("images/USART_H7.png" "Title")
+<img src="./images/USART_H7.png" alt="USART note in the user guide... only one is for COM port." width="80%"/>
 
 The reason was because I had chosen USART1. A peek in the UM2407 User Manual [3] has a whole section on Virtual COM port (VCP), and Table 10 revealed that USART3 was the correct peripheral to be using. What was really weird was that enabling USART3 in Cube MX didn't actually work right away. I had to manually set the pins I was using to PD8 and PD9. By default it had set these to PB10 and PB11! It just goes to show the wits you have to have about you when using the STM32.
 
@@ -331,11 +337,9 @@ One problem I had in Part 1 was that I just didn't have enough SRAM for even one
 
 What I found interesting learning about SRAM was that although the Nucleo H753ZI nominally has 1 MB of SRAM, that SRAM isn't all in one place. It's actually distributed across different busses and different bus matrices, as shown in the bus matrix diagram from Figure 3 of the datasheet [1].
 
-![alt text]("images/bus_matrix_H7.png" "Title")
+<img src="./images/bus_matrix_H7.png" alt="The amazing bus matrix of the H753xI." width="80%"/>
 
 What the diagram shows is that we get three chunks of SRAM in the APB D2 domain, then we get a big block of AXI SRAM in the advanced extensible interface (AXI) D1 domain.
-
-When dealing with large data, we can deliberately cho
 
 Consulting the text in Section 2.4 "Embedded SRAM" of RM0433 [2], the The addresses of SRAMs 1-3 are consecutive, so they can be used contiguously. AXI SRAM has a completely different address, so SRAMs aren't interchangable.
 
@@ -448,7 +452,7 @@ And callback function names like:
 - `HAL_DACEx_ErrorCallbackCh2()`
 - `HAL_DACEx_DMAUnderrunCallbackCh2()`
 - `HAL_DAC_DMAUnderrunCallbackCh1()`
-- `PWM_DMA_CpltTransferCallback()
+- `PWM_DMA_CpltTransferCallback()`
 - `PWM_DMA_HalfCpltTransferCallback()`
 - `PWM_DMA_ErrorCallback()`
 - `HAL_UART_RxCpltCallback()`
