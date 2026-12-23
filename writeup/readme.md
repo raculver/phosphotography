@@ -4,12 +4,14 @@ Dec 2026
 
 This is a mostly chronological report of how I carried out this project, and my learnings along the way. For a more succinct description of the finished product, please see [Link].
 
-## Introduction
+# Introduction
 The motivation behind this project was that I love playing with my Tektronic 2225 oscilloscope, and I just wanted to find an interesting use case for the Z-modulation feature, which, as far as I know is completely absent on all modern, digital oscilloscopes. For this reason, I decided to start this project, with the goal of rendering images on the oscilloscope screen.
 
 Another motivator for the project was that whilst I had used Arduino microcontrollers before, I had never needed to set up Direct Memory Access (DMA) and DAC buffering with robust hardware timing. These skills would be needed to raster through an image of severals 10'000s of pixels at (at least) 30 Hz. The DMA and hardware timing and synchronisations skills are looking increasingly relevant for my job, so this project couldn't have come at a better time, really.
 
 Also, the idea of rendering images on glowing green phosphor is just fucking cool. So the project went ahead...
+
+# Part 1: Mountaineering with the STM32 Nucleo F446RE
 
 ## Requirements
 
@@ -19,9 +21,7 @@ The initial project requirements were (you will see how these became refined as 
 - All three channels must have impeccable synchronisation.
 - To be able to display reasonably-sized images (approx 256 pixels by 256 pixels) at close-to or above 30 Hz.
 
-## Part 1: Mountaineering with the STM32 Nucleo F446RE
-
-### Picking the STM32 Nucleo F446RE
+## Picking the STM32 Nucleo F446RE
 
 For some reason I had an STM32 Nucleo F446RE in my posession (it was my first STM32 and looked like a fun board, so I bought one on a whim). It seemed like a rasonable choice at the time. Two 12-bit DAC channels, a 180 MHz clock and a bunch of other "peripherals" I'd heard of but never consciously used.. UART, SPI, I<sup>2</sup>C etc. Sounds good right? I technically needed a third analogue channel for the z axis, but that's a problem I'd figure out the answer to later.
 
@@ -49,7 +49,7 @@ The STM32 learning curve turned out to be a cliff wall... you will fall and hurt
 
 There is also new version of CubeMX "STM32CubeMX2", which targets newer boards and HAL (Hardware Abstraction Layer) libraries that I didn't get into on this project.
 
-### Triangles: A Basic STM32 Test Project
+## Triangles: A Basic STM32 Test Project
 
 My first test project was to simply display triangular waveforms via the DAC. Even this was non-trivial. I just wanted a single DAC channel for now. I could. If I go into the details, we'll be here all day, but the basic challenges were:
 - Setting up the DAC (you need a trigger)
@@ -87,7 +87,7 @@ Adding a second DAC channel is easy, right? Just copy and paste the code for the
 
 I will skip the details, but I was able to get two arbitrary waveforms being populated and DMA'ing with an accompanying PWM trigger.
 
-### Attempting to Add a Third Axis
+## Attempting to Add a Third Axis
 
 So obviously there are only 2 DAC channels on the Nucleo F446RE, but I need 3 channels for x,y and z. For the z axis, my thinking was that I might be able to use the duty cycle of a PWM channel. By modifying the duty cycle of the PWM channel once per x-y value, I might be able to get away without a third analogue channel.
 
@@ -109,7 +109,7 @@ This version of the repo has the relevant channels and DMAs configured:
 
 https://github.com/raculver/phosphotography/blob/3642c0c9e5e70544de985c7f8d9b74819babce45/stm32/Core/Src/main.c
 I 
-### Flash Memory vs SRAM
+## Flash Memory vs SRAM
 
 My initial plan was to create (x,y,z) voltages in Python and send these to the STM32 over USB Serial (UART). One problem I wasn't expecting to run into on this project was that I would struggle fulfil the basic requirement of storing the (x,y,z) data on the board required to display a single image. My test image at this stage was 240 by 180 pixels. I had included a 10% retrace period on each row (completely unnecessary in retrospect), then an aditional row to slew back up the y axis after working the final row. The idea of the retrace period is to give the scope time to scan back to the first position on the row.
 
@@ -130,7 +130,7 @@ If that's storing the image, the buffers presented a slightly separate problem. 
 
 Interestingly, this means my original naive approach of "just store the image in the DMA ring buffers, why store image data twice?" would have actually required 47544 × (2B + 2B + 4B) = 381 kB of data! Hopefully this illustrates the rationale of storing image data separately from the ring buffers.
 
-### Dynamic X-Y Scan Generation
+## Dynamic X-Y Scan Generation
 
 It should be said that the computational expense of computing an x-y scan with retrace logic is significant. The calculation (my calculation, anyway) included several divisions and modulo operations. There will be more efficient ways of doing this, but my Cortex-M4 became significantly consumed by these operations, and this problem would eventually lead me to move away from the F446RE altogether...
 
@@ -138,7 +138,7 @@ I have gone back and forth on the row stepping algorithm used, but to be honest,
 
 Also, all rows were being scanned left-to-right. In everything else I was struggling with on this project, it never occured to me to raster in a zig-zag pattern, reducing the need for a retrace period. This would have been computationally much simpler, and reduced the need for a retrace period.
 
-### 3-Bit Z Values
+## 3-Bit Z Values
 
 Remember my Z values are being PWM-driven. The fraction between the rate of my PWM clock and my clock that triggers the DAC sets how many PWM count units I have to play with to vary intensity. If the DAC triggers at 1 MHz, and my PWM triggers at 8 MHz, then I have 8 elements of a single PWM cycle. This gives me 8 unique intensity values I can play with, equivalent to a 3-bit value per pixel.
 
@@ -201,7 +201,7 @@ uint8_t val = Convert3BitBufferTo8Bit(z_value_store, i % z_value_3bit_count);
 sample_array_z[(offset + i) % MAX_SAMPLES] = (uint32_t)val;
 ```
 
-### Learning to Debug in STM32 Cube IDE
+## Learning to Debug in STM32 Cube IDE
 
 I believed most of the code was baically correct, but an image wasn't being drawn. What was being plotted was a horizontal line that slowly scanned up the screen, then reset every three seconds. When I started debugging things on the oscilloscope and checking my expected waveform frequencies of the ramps from X and steps on Y (back to what I had learnt from tinkering with triangle ramps earlier), I found that both X and Y waveforms were considerably slower than expected... especially the Y channel, that had a total period of about 3 seconds (0.33 Hz)!
 
@@ -227,7 +227,9 @@ As someone doing a programming project, I expected most of my problems would be 
 
 I believed that I was out of options with the STM32 Nucleo F446RE, so reached out to my other board I had on my shelf... The much more capable (and more expensive) STM32 Nucleo H753ZI, with its 480 MHz Cortex M7.
 
-## Part 2: Getting More Serious with the STM32 Nucleo H753ZI
+# Part 2: Getting More Serious with the STM32 Nucleo H753ZI
+Part 1 was me learning the absolute basics of STM32. At this point, I had started a fresh project at least 3 or 4 times now, but I had learnt a lot. In Part 2, the focus was using whatI'd learnt to move forward in a much more deliberate and planned way.
+
 I had decided to the Nucleo H753ZI, which had considerably better specs than the F446RE.
 
 ![alt text]("images/NUCLEO-H753ZI.jpg" "Title")
@@ -240,7 +242,22 @@ I had decided to the Nucleo H753ZI, which had considerably better specs than the
 | Flash Memory | 512 kB | 2 MB |
 | SRAM | 128 kB | 1 MB |
 
-### Peripheral Configuration and Reading Datasheets
+## Requirements
+
+- Basic DMA on X channel for X raster ramps.
+    - Target 1 MHz rate (will give ~20 Hz)
+    - 50k samples, 8 bit, stored in SRAM (could avoid SRAM usage and generate during DMA buffer transfer callbacks)
+- Basic DMA on Y channel for Y raster steps
+    - Target 1 MHz rate (will give ~20 Hz)
+    - 50k samples, 8 bit, stored in SRAM (could avoid SRAM usage and generate during DMA buffer transfer callbacks)
+- Modulation of the Z channel
+    - PWM style modulation of Z channel
+    - Target 8 MHz rate (duty cycle has 8 unique values). This corresponds to writing a 3-bit value for each sample of the X,Y data.
+    - DMA of CCR for the PWM channel
+    - There will be 50k unique samples (one sample will last for 8 PWM ticks, i,e, a full x-y period).
+- All three channels (2 DAC and 1 PWM) must be synchronised, and start counting at the same time (no software timing dependencies)
+
+## Peripheral Configuration and Reading Datasheets
 
 As mentioned in the previous part, this was my first time using an STM32, and through multiple failed avenues, I had learnt a considerable amount about the STM32, and one thing I had learnt was crucial: GET THE CONFIGURATION IN CUBE MX RIGHT.
 
@@ -251,7 +268,7 @@ The documents I found useful:
 - [reference link][2] RM0433 Reference Manual
 - [reference link][3] UM2407 User Manual
 
-### Choosing Timers
+## Choosing Timers
 
 The Nucleo H753ZI board comes with what appears to be a total of 20 timers... because of course it does. What is fascinating is that not all timers are equal. Some timers can generate DMA requests and some cant. Different timers have different timing bit-depth, and some timers have more channels than others. These options can be navigated with Table 5 of the datasheet [1].
 
@@ -300,7 +317,7 @@ The STM32 clock configuration screen is too large to add here, but just know the
 
 In hindsight, I'm not a fan of the awkward period durations. A period of 30 isn't nicely divisible for my 3-bit number approach that I had been using previously. [TODO] I will also be able later to increase the z bit depth, given that I have a longer PWM period to play with.
 
-### Configuring UART
+## Configuring UART
 
 The board comes with 4 UART and 4 USART peripherals. I'm not really sure what the difference is between UART and USART, but I do know that I struggled for a while to get my STM32 talking to my Python code over the COM port.
 
@@ -308,7 +325,7 @@ The board comes with 4 UART and 4 USART peripherals. I'm not really sure what th
 
 The reason was because I had chosen USART1. A peek in the UM2407 User Manual [3] has a whole section on Virtual COM port (VCP), and Table 10 revealed that USART3 was the correct peripheral to be using. What was really weird was that enabling USART3 in Cube MX didn't actually work right away. I had to manually set the pins I was using to PD8 and PD9. By default it had set these to PB10 and PB11! It just goes to show the wits you have to have about you when using the STM32.
 
-### Memory Management Engineering
+## Memory Management Engineering
 
 One problem I had in Part 1 was that I just didn't have enough SRAM for even one image, whilst I largely solved this problem, moving to a board with more headroom would allow me to explore higher resolutions / bit depths later.
 
@@ -385,7 +402,7 @@ uint16_t sample_array_z [MAX_SAMPLES];
 
 This way, the x and y channels will use the SRAM1 in domain D2, and the z channel will use AXI SRAM. In hindsight, this was probably over-engineered, but hey, I got to learn about linker scripts.
 
-### Figuring Out the Awful Function Names Again
+## Figuring Out the Awful Function Names Again
 
 Rather than copying and pasting from my efforts in Part 1, I wanted to explore more of the gazillions of files genereated by CubeMX.
 
@@ -413,13 +430,13 @@ These files provide hints on init, start and config functions, such as:
 - `HAL_DAC_Start_DMA()`
 - `HAL_DMA_Start_IT()`
 - `HAL_DMA_RegisterCallback()`
-- `HAL_TIM_Base_Init`
-- `HAL_TIM_PWM_Init`
-- `HAL_TIM_Base_Start`
-- `HAL_TIM_PWM_Start`
-- `HAL_UART_Init`
-- `HAL_UART_Transmit`
-- `HAL_UART_Receive`
+- `HAL_TIM_Base_Init()`
+- `HAL_TIM_PWM_Init()`
+- `HAL_TIM_Base_Start()`
+- `HAL_TIM_PWM_Start()`
+- `HAL_UART_Init()`
+- `HAL_UART_Transmit()`
+- `HAL_UART_Receive()`
 
 And callback function names like:
 - `HAL_DAC_ConvCpltCallbackCh1()`
@@ -435,11 +452,42 @@ And callback function names like:
 - `PWM_DMA_ErrorCallback()`
 - `HAL_UART_RxCpltCallback()`
 
-Enough spam, just know that of the gazillions of files, some of them are useful to look at in more detail.
+Enough spam... just know that of the gazillions of files, some of them are useful to look at in more detail.
 
-#### 
+## CubeMX's Excessive Auto-Generated Comment Sections
 
-## References
+I mentioned previously that CubeMX auto-generates - quite frankly - an unreasonable amount of commented lines in its auto-generated code. I personally find these reams of comments extremely distracting and they generally just add to the number of lines you need to scroll through. Nobody reads them... or so I thought.
+
+It turns out that CubeMX reads them, and if you don't place your custom code neatly inside the fenced areas, it will completely overwrite your existing code when you hit the "Generate Project" button. It doesn't even warn you that it's going to overwrite your code. I had assumed there would be some clever diff checking, but no, it just looks for its own auto-generated comments and deletes anything outside the marked area!
+
+``` 
+  /* USER CODE BEGIN */
+	// user code here
+	// you can put your code here if you'd like to
+	// please don't put your code anywhere else!
+  /* USER CODE END */
+```
+
+I almost lost several hour's worth of work because I used CubeMX to reconfigure a ring buffer.
+
+## First Image Being Successfully Displayed
+
+After a good deal of slogging, I finally had my image being displayed! It looked terrible, but the image was being drawn. I used the same technique as in Part 1 with callback counters to detect whether the DMA callbacks were maintaining synchronicity. They were. All three DMA streams. The idle CPU counter in the main while loop was also ticking away nicely.
+
+![alt text]("images/initial_success.png" "Title")
+
+A few issues / improvements that I have noted for Part 3:
+- The contrast is bad. Part of the problem is that the H753ZI only generates 3.3V on the PWM, but the scope requires 5V for extinction. That said, I know the contrast can improve based on my checkerboard tests. I also have more than 8 bits to play with in my PWM sequence. I also have more AXI-SRAM for z value storage. PWM period to 32 to enable 5-bit shading rather than 3-bit.
+- The screen is flickery and annoying. 20 Hz isn't enough. 40 Hz would be better.
+- The retrace logic is annoying and pointless... it's not needed and it just adds a bunch of confusing logic to the x,y waveform generation.
+- My Cortex M7 can run twice as fast as it is doing. It's currently on 240 MHz, but it can run at 480 MHz.
+- The image size is completely hard coded into the code. I would like to dynamically modify this via UART.
+- There are strange vertical streaks on my image, and I'm not sure of their origin.
+- The `main.c` is massive. I need to refactor.
+
+https://github.com/raculver/phosphotography/tree/a6194e13b4843a88614709549d42ed9090ffcf36
+
+# References
 - ([1]https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
 - ([2]https://www.st.com/resource/en/reference_manual/rm0433-stm32h742-stm32h743753-and-stm32h750-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf "RM0433 Reference Manual")
 - ([3]https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf "UM2407 User Manual")
