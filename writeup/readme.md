@@ -353,7 +353,8 @@ MEMORY
   RAM_D2 (xrw)   : ORIGIN = 0x30000000, LENGTH = 288K
   RAM_D3 (xrw)   : ORIGIN = 0x38000000, LENGTH = 64K
   ITCMRAM (xrw)  : ORIGIN = 0x00000000, LENGTH = 64K
-}```
+}
+```
 
 Based on sizes and address (and RTFM'ing section 2.4 of RM0433), we can figure out RAM_D2 is the RAM we want. (Obvious really... RAM on Domain D2). The `.bss` block of this script defines where uninitialised variables end up. This is our typical RAM, and the address and size correspond to the AXI SRAM.
 
