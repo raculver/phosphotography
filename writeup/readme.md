@@ -7,7 +7,7 @@ This is a mostly chronological report of how I carried out this project, and my 
 # Introduction
 The motivation behind this project was that I love playing with my Tektronic 2225 oscilloscope, and I just wanted to find an interesting use case for the Z-modulation feature, which, as far as I know is completely absent on all modern, digital oscilloscopes. For this reason, I decided to start this project, with the goal of rendering images on the oscilloscope screen.
 
-<img src="./images/Tek2225.jpg" alt="USART note in the user guide... only one is for COM port." width="80%"/>
+<img src="./images/Tek2225.jpg" alt="The trusty Tektronic 2225." width="80%"/>
 
 Another motivator for the project was that whilst I had used Arduino microcontrollers before, I had never needed to set up Direct Memory Access (DMA) and DAC buffering with robust hardware timing. These skills would be needed to raster through an image of severals 10'000s of pixels at (at least) 30 Hz. The DMA and hardware timing and synchronisations skills are looking increasingly relevant for my job, so this project couldn't have come at a better time, really.
 
@@ -67,7 +67,10 @@ When you hit "generate code" in CubeMX it shits out an entire repo of HAL librar
 I had barely left CubeMX before running into my first crippling challenge: the PWM channel wasn't PWM'ing. "Why isn't it running? Is the clock running?.. yes, the clock is running. Am I definitely looking at the correct pin? Is my scope broken? Do I need to turn the channel of the clock on?..." After about 3 hours of debugging I learnt that I had my pulse width set to zero. This is the default value for PWM channels, apparently. All of this was before getting into the ins-and-outs of DMA / buffering etc.. Gaah. I just wanted one (1) basic analogue trace to look at on my oscilloscope...
 
 With a triangle wave and square PWM wave finally generating, I tried to understand what on earth frequency I was generating. It turns out this is not 100% trivial either.
-\[f_{timer} = \frac{f_{clock}}{(1+\mbox{Prescaler}) (1 + \mbox{Period})}\]
+
+$$
+f_{timer} = \frac{f_{clock}}{(1+\text{Prescaler})(1+\text{Period})}
+$$
 
 The prescaler value I used throughout this whole project was zero. The remainder of the equation makes sense: you count a number of clock cycles (defined by the integer $\mbox{Period}$), and you get a resulting frequency. What isn't obvious is that there are many different clock sources used on an STM32, and you need to know which your DAC (or timer) is being driven by. This is the "clock configuration" screen in CubeMX.
 
@@ -79,7 +82,9 @@ So what on Earth are we looking at? It turns out that the STM32 Nucelo F446RE us
 
 From here, you can see that the DAC and TIM2 timer (the one I happened to be using) sit on the APB1, so this is the clock rate that defines the rate to use in the $f_{timer}$ equation. This is just the rate that DAC updates. The number of DAC samples in the DAC waveform sets the frequency of the triangular wave that is actually seen on the scope:
 
-\[f_{triangle} = \frac{f_{timer}}{N_{\mbox{samps}}}\]
+$$
+f_{triangle} = \frac{f_{timer}}{N_{\mbox{samps}}}
+$$
 
 /// git commit
 
@@ -115,7 +120,7 @@ https://github.com/raculver/phosphotography/blob/3642c0c9e5e70544de985c7f8d9b748
 
 My initial plan was to create (x,y,z) voltages in Python and send these to the STM32 over USB Serial (UART). One problem I wasn't expecting to run into on this project was that I would struggle fulfil the basic requirement of storing the (x,y,z) data on the board required to display a single image. My test image at this stage was 240 by 180 pixels. I had included a 10% retrace period on each row (completely unnecessary in retrospect), then an aditional row to slew back up the y axis after working the final row. The idea of the retrace period is to give the scope time to scan back to the first position on the row.
 
-<img src="./images/retrace.png" alt="Image showing the concept of retrace" width="100%"/>
+<img src="./images/retrace.png" alt="Image showing the concept of retrace" width="70%"/>
 
 This came to 180 × (240 + 24 retrace) + 24 retrace = 47544 samples in total, which I wanted to store directly in the DMA ring buffers, and use a timer to loop through the 3 ring buffers in a synchronised manner.
 
@@ -223,7 +228,7 @@ while (1){
 
 These symptoms indicated that the ARM Cortex-M4 was being 100% utilised by servicing the DMA requests. In hindsight, my clock settings for this stage of the project were 80 MHz across the board. I would have been able to more than double the clock to the Cortex System Timer (max available for this board is 180 MHz). This may have fixed most of my problems, but I had naively assumed up to now that the board is a 180 MHz board, so the CPU is chucking data around at 180 MHz, right?.. nope. I had configured the processor to 80 MHz.
 
-<img src="./images/clocks_80MHz" alt="80 MHz clock settings on the Nucleo F446RE. If only I'd known..." width="100%"/>
+<img src="./images/clocks_80MHz.png" alt="80 MHz clock settings on the Nucleo F446RE. If only I'd known..." width="100%"/>
 
 As someone doing a programming project, I expected most of my problems would be lurking in the code itself, and when I said earlier that I spent far more time than I expected fixing problems in STM32 Cube MX, this is the kind of thing I meant. The configuration of the board is everything. If the STM32 learning curve is a cliff face, people new to the STM32 should know that CubeMX is your preparation for the climb.
 
@@ -282,7 +287,7 @@ Why not use TIM2 and TIM5, you ask? Well, that's a good quesiton. They have the 
 
 The reason comes down to me needing to synchronise the two timers. Previously, I had been starting both timers for DAC (x,y) and PWM (z) using software timing. This creates some unpredictable delay beween the pixel scan and the intensity modulation. To properly synchronise these timers, one needs to use "slave mode" on the Timer configuration. To use this, a trigger source is required, and the options are a bunch of weird shit labelled stuff like "ITR1", "ITR2" etc..
 
-<img src="./images/timer_config_H7" alt="Timer configurations for the H753ZI" width="100%"/>
+<img src="./images/timer_config_H7.png" alt="Timer configurations for the H753ZI" width="100%"/>
 
 What are these, I asked? Well these are the Internal Trigger (ITR) options. If I had actually RTFM'ed the 3300 page manual, I would already know that ITR1 is obviously the setting that slaves TIM4 to TIM2 (But seriously, there's a whole section of it in the manual and the tables give all the info you need (if you can find it, that is)).
 
@@ -302,7 +307,7 @@ __HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE);
 
 The timing design I ended up using is shown below.
 
-<img src="./images/timing_diagram_h7.png" alt="The timer triggering architecture I had chosen." width="80%"/>
+<img src="./images/timing_diagram_h7.svg" alt="The timer triggering architecture I had chosen." width="80%"/>
 
 A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, becuase the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
 
