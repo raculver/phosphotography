@@ -120,7 +120,7 @@ https://github.com/raculver/phosphotography/blob/3642c0c9e5e70544de985c7f8d9b748
 
 My initial plan was to create (x,y,z) voltages in Python and send these to the STM32 over USB Serial (UART). One problem I wasn't expecting to run into on this project was that I would struggle fulfil the basic requirement of storing the (x,y,z) data on the board required to display a single image. My test image at this stage was 240 by 180 pixels. I had included a 10% retrace period on each row (completely unnecessary in retrospect), then an aditional row to slew back up the y axis after working the final row. The idea of the retrace period is to give the scope time to scan back to the first position on the row.
 
-<img src="./images/retrace.png" alt="Image showing the concept of retrace" width="70%"/>
+<img src="./images/retrace.svg" alt="Image showing the concept of retrace" width="70%"/>
 
 This came to 180 × (240 + 24 retrace) + 24 retrace = 47544 samples in total, which I wanted to store directly in the DMA ring buffers, and use a timer to loop through the 3 ring buffers in a synchronised manner.
 
