@@ -271,13 +271,13 @@ As mentioned in the previous part, this was my first time using an STM32, and th
 At this point I spent maybe 3 hours in Cube MX exploring all the options and reading and trying to understand the documentation that people use when designing STM32 applications.
 
 The documents I found useful:
-- [reference link][1] STM32H753xI Datasheet
-- [reference link][2] RM0433 Reference Manual
-- [reference link][3] UM2407 User Manual
+- STM32H753xI Datasheet [ [1] ]
+- RM0433 Reference Manual [ [2] ]
+- UM2407 User Manual [ [3] ]
 
 ## Choosing Timers
 
-The Nucleo H753ZI board comes with what appears to be a total of 20 timers... because of course it does. What is fascinating is that not all timers are equal. Some timers can generate DMA requests and some cant. Different timers have different timing bit-depth, and some timers have more channels than others. These options can be navigated with Table 5 of the datasheet [1].
+The Nucleo H753ZI board comes with what appears to be a total of 20 timers... because of course it does. What is fascinating is that not all timers are equal. Some timers can generate DMA requests and some cant. Different timers have different timing bit-depth, and some timers have more channels than others. These options can be navigated with Table 5 of the datasheet [ [1] ].
 
 <img src="./images/timers_H7.png" alt="All the timers that are present on the H753ZI" width="80%"/>
 
@@ -291,7 +291,7 @@ The reason comes down to me needing to synchronise the two timers. Previously, I
 
 What are these, I asked? Well these are the Internal Trigger (ITR) options. If I had actually RTFM'ed the 3300 page manual, I would already know that ITR1 is obviously the setting that slaves TIM4 to TIM2 (But seriously, there's a whole section of it in the manual and the tables give all the info you need (if you can find it, that is)).
 
-Here's the relevant table from RM433 [2].
+Here's the relevant table from RM433 [ [2] ].
 
 <img src="./images/ITR_choice.png" alt="Internal Trigger Options for Timer Trigger Sources" width="100%"/>
 
@@ -320,7 +320,7 @@ To replicate what I was using in Part 1 with the Nucleo F446RE, I used the follo
 | TIM2 | 240 MHz | 0 | 29 | 8 MHz |
 | TIM4 | 240 MHz | 0 | 239 | 1 MHz |
 
-As with Part 1, you can tell which Advanced Peripheral Bus (APB) the timers are on by consulting the RM0433 document, Table 8 [2].  
+As with Part 1, you can tell which Advanced Peripheral Bus (APB) the timers are on by consulting the RM0433 document, Table 8 [ [2] ]. 
 
 <img src="./images/busses_H753ZI.png" alt="The table that describes the peripherals on each bus." width="80%"/>
 
@@ -334,13 +334,13 @@ The board comes with 4 UART and 4 USART peripherals. I'm not really sure what th
 
 <img src="./images/USART_H7.png" alt="USART note in the user guide... only one is for COM port." width="80%"/>
 
-The reason was because I had chosen USART1. A peek in the UM2407 User Manual [3] has a whole section on Virtual COM port (VCP), and Table 10 revealed that USART3 was the correct peripheral to be using. What was really weird was that enabling USART3 in Cube MX didn't actually work right away. I had to manually set the pins I was using to PD8 and PD9. By default it had set these to PB10 and PB11! It just goes to show the wits you have to have about you when using the STM32.
+The reason was because I had chosen USART1. A peek in the UM2407 User Manual [ [3] ] has a whole section on Virtual COM port (VCP), and Table 10 revealed that USART3 was the correct peripheral to be using. What was really weird was that enabling USART3 in Cube MX didn't actually work right away. I had to manually set the pins I was using to PD8 and PD9. By default it had set these to PB10 and PB11! It just goes to show the wits you have to have about you when using the STM32.
 
 ## Memory Management Engineering
 
 One problem I had in Part 1 was that I just didn't have enough SRAM for even one image, whilst I largely solved this problem, moving to a board with more headroom would allow me to explore higher resolutions / bit depths later.
 
-What I found interesting learning about SRAM was that although the Nucleo H753ZI nominally has 1 MB of SRAM, that SRAM isn't all in one place. It's actually distributed across different busses and different bus matrices, as shown in the bus matrix diagram from Figure 3 of the datasheet [1].
+What I found interesting learning about SRAM was that although the Nucleo H753ZI nominally has 1 MB of SRAM, that SRAM isn't all in one place. It's actually distributed across different busses and different bus matrices, as shown in the bus matrix diagram from Figure 3 of the datasheet [ [1] ].
 
 <img src="./images/bus_matrix_H7.png" alt="The amazing bus matrix of the H753xI." width="80%"/>
 
@@ -502,6 +502,6 @@ A few issues / improvements that I have noted for Part 3:
 https://github.com/raculver/phosphotography/tree/a6194e13b4843a88614709549d42ed9090ffcf36
 
 # References
-- ([1]https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
-- ([2]https://www.st.com/resource/en/reference_manual/rm0433-stm32h742-stm32h743753-and-stm32h750-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf "RM0433 Reference Manual")
-- ([3]https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf "UM2407 User Manual")
+- [1] https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
+- [2] https://www.st.com/resource/en/reference_manual/rm0433-stm32h742-stm32h743753-and-stm32h750-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf "RM0433 Reference Manual")
+- [3] https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf "UM2407 User Manual")
