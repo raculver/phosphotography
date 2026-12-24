@@ -82,10 +82,15 @@ def convert_3bit_to_binary(z3_array):
         
     return output
 
-def send_data(zbin, monitor = True):
+def send_data(x,y,z, monitor = True):
     s = serial.Serial(port_name, 115200, timeout=1)
     #s.baudrate = 115200;
     data_loaded = False
+    nSamps_bytes = struct.pack('<I', len(z))
+    z_bytes = np.asarray(z, dtype=np.uint8).tobytes()
+    x_bytes = np.asarray(x, dtype=np.uint8).tobytes()#np.asarray(x, dtype='<u2').tobytes()
+    y_bytes = np.asarray(y, dtype=np.uint8).tobytes()#np.asarray(y, dtype='<u2').tobytes()
+    
     msg=b""
     while((not data_loaded) or monitor):
         msg = s.readline()
@@ -93,14 +98,19 @@ def send_data(zbin, monitor = True):
             print(msg)
         if "Give length" in str(msg):
             print(".. Giving length ..")
-            s.write(struct.pack('<I', len(zbin))) # send length as little endian
-        if "Load data" in str(msg):
-            print(".. Sending data ..")
-            packet = bytearray(zbin)
-            s.write(packet)
+            s.write(nSamps_bytes) # send length as little endian
+        if "Load data z" in str(msg):
+            print(".. Sending z ..")
+            s.write(z_bytes)
+        if "Load data x" in str(msg):
+            print(".. Sending x ..")
+            s.write(x_bytes)
+        if "Load data y" in str(msg):
+            print(".. Sending y ..")
+            s.write(y_bytes)
         if "Data loaded" in str(msg):
             data_loaded = True
-        sleep(0.5)
+        sleep(0.1)
     s.close()
 
 if __name__ == "__main__":    
@@ -111,8 +121,5 @@ if __name__ == "__main__":
     
     x,y,z = image_to_raster_pattern(img_path, width, height, retrace, show = False)
     
-    #z3 = convert_8bit_to_3bit(z)
-    #print(len(z), len(z3))
-    #zbin = convert_3bit_to_binary(z3)
-    #send_data (zbin)
+    send_data(x,y,z)
 

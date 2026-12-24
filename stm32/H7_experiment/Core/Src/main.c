@@ -85,10 +85,10 @@ void PrepareData();
 void PrepareData_x(uint32_t offset);
 void PrepareData_y(uint32_t offset);
 void PrepareData_z(uint32_t offset);
-void PrepareCheckerboard();
-void PrepareCheckerboard_x(uint32_t offset);
-void PrepareCheckerboard_y(uint32_t offset);
-void PrepareCheckerboard_z(uint32_t offset);
+//void PrepareCheckerboard();
+//void PrepareCheckerboard_x(uint32_t offset);
+//void PrepareCheckerboard_y(uint32_t offset);
+//void PrepareCheckerboard_z(uint32_t offset);
 
 uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
 /* USER CODE END PFP */
@@ -96,7 +96,7 @@ uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-#define CHECKER_BOARD_TEST
+//#define CHECKER_BOARD_TEST
 
 #define DAC_BUFFER_SIZE 1024
 uint32_t sample_index_x = 0;
@@ -123,11 +123,11 @@ uint8_t data_loaded = 0;
 
 // make linker use dma buffer in linker script... SRAM1-3
 __attribute__((section(".dma_buffer"), aligned(32)))
-uint16_t sample_array_x [MAX_SAMPLES];
+uint8_t sample_array_x [MAX_SAMPLES];
 __attribute__((section(".dma_buffer"), aligned(32)))
-uint16_t sample_array_y [MAX_SAMPLES];
+uint8_t sample_array_y [MAX_SAMPLES];
 // store this in AXI SRAM (default)
-uint32_t sample_array_z [MAX_SAMPLES];
+uint8_t sample_array_z [MAX_SAMPLES];
 
 //uint32_t sample_array_z [50000];
 uint16_t buffer_x[DAC_BUFFER_SIZE];
@@ -181,10 +181,7 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
   HelloWorld();
-#ifndef CHECKER_BOARD_TEST
   ReceiveSettings();
-  PrepareData();
-#endif
   SetupDMAs();
   StartBrrt();
   HelloBrrt();
@@ -602,95 +599,46 @@ void SetupDMAs(){
 	}
 }
 
-void Register_PWM_DMA(){
-	HAL_DMA_RegisterCallback(
-		&hdma_tim4_up,
-		HAL_DMA_XFER_CPLT_CB_ID,
-		PWM_DMA_CpltTransferCallback
-	);
+//void Register_PWM_DMA(){
+//	HAL_DMA_RegisterCallback(
+//		&hdma_tim4_up,
+//		HAL_DMA_XFER_CPLT_CB_ID,
+//		PWM_DMA_CpltTransferCallback
+//	);
+//
+//	HAL_DMA_RegisterCallback(
+//		&hdma_tim4_up,
+//		HAL_DMA_XFER_HALFCPLT_CB_ID,
+//		PWM_DMA_HalfCpltTransferCallback
+//	);
+//
+//	HAL_DMA_RegisterCallback(
+//			&hdma_tim4_up,
+//			HAL_DMA_XFER_ERROR_CB_ID,
+//			PWM_DMA_ErrorCallback
+//	);
+//}
 
-	HAL_DMA_RegisterCallback(
-		&hdma_tim4_up,
-		HAL_DMA_XFER_HALFCPLT_CB_ID,
-		PWM_DMA_HalfCpltTransferCallback
-	);
+void FillDACBuffers(uint32_t start, uint32_t count){
+	for (uint32_t i = 0; i < count; i++){
+		uint32_t idx = start + i;
+		uint32_t buffer_idx = idx & (DAC_BUFFER_SIZE -1);
+		uint32_t samp_idx = idx % nSamps;
 
-	HAL_DMA_RegisterCallback(
-			&hdma_tim4_up,
-			HAL_DMA_XFER_ERROR_CB_ID,
-			PWM_DMA_ErrorCallback
-	);
+		uint16_t val_x = sample_array_x[samp_idx];
+		uint16_t val_y = sample_array_y[samp_idx];
+		uint32_t val_z = sample_array_z[samp_idx];
+		buffer_x[buffer_idx] = val_x << 4; // convert from 8-bit to 12-bit
+		buffer_y[buffer_idx] = val_y << 4; // convert from 8-bit to 12-bit
+		buffer_z[buffer_idx] = val_z >> 1; // convert from 8-bit to 7-bit
+	}
 }
-
-// buffer filling
-#ifdef CHECKER_BOARD_TEST
-	#define RASTER_SIZE 128U
-	//#define RASTER_SIZE 256U
-	#define RASTER_MASK (RASTER_SIZE - 1U)
-	#define DAC_MAX (4096U / RASTER_SIZE)
-
-	void FillDACBuffer_x(uint32_t start, uint32_t count){
-		for (uint32_t i = 0; i < count; i++){
-			uint32_t n = start + i;
-			uint32_t x = n % RASTER_SIZE;
-
-			buffer_x[n % DAC_BUFFER_SIZE] = x * DAC_MAX;
-		}
-	}
-
-	void FillDACBuffer_y(uint32_t start, uint32_t count){
-		for (uint32_t i = 0; i < count; i++){
-			uint32_t n = start + i;
-			uint32_t y = (n / RASTER_SIZE) % RASTER_SIZE;
-
-			buffer_y[n % DAC_BUFFER_SIZE] = y * DAC_MAX;
-		}
-	}
-
-	void FillDMABuffer_z(uint32_t start, uint32_t count){
-		for (uint32_t i = 0; i < count; i++){
-			uint32_t n = start + i;
-
-			uint32_t x = n % RASTER_SIZE;
-			uint32_t y = (n / RASTER_SIZE) % RASTER_SIZE;
-
-			uint32_t val = (((x / 8U) + (y / 8U)) % 2U) ? 29U : 0U;
-
-			buffer_z[n % DAC_BUFFER_SIZE] = val;
-		}
-	}
-#else
-	void FillDACBuffer_x(uint32_t start, uint32_t count){
-		for (uint32_t i = 0; i < count; i++){
-			uint32_t idx = start + i;
-			buffer_x[idx % DAC_BUFFER_SIZE] = sample_array_x[ idx % nSamps];
-		}
-	}
-
-	void FillDACBuffer_y(uint32_t start, uint32_t count){
-		for (uint32_t i = 0; i < count; i++){
-			uint32_t idx = start + i;
-			buffer_y[idx % DAC_BUFFER_SIZE] = sample_array_y[ idx % nSamps];
-		}
-	}
-
-	void FillDMABuffer_z(uint32_t start, uint32_t count){
-		for (uint32_t i = 0; i < count; i++){
-			uint32_t idx = start + i;
-			buffer_z[idx % DAC_BUFFER_SIZE] = sample_array_z[ idx % nSamps];
-		}
-	}
-#endif
 
 // Initial loading of buffer
 void Init_BufferLoad(){
-	FillDACBuffer_x(0, DAC_BUFFER_SIZE);
+	FillDACBuffers(0, DAC_BUFFER_SIZE);
 	sample_index_x = DAC_BUFFER_SIZE;
-
-	FillDACBuffer_y(0, DAC_BUFFER_SIZE);
 	sample_index_y = DAC_BUFFER_SIZE;
-
-	FillDMABuffer_z(0, DAC_BUFFER_SIZE);
 	sample_index_z = DAC_BUFFER_SIZE;
 }
 
@@ -703,44 +651,40 @@ void StartBrrt(){
 
 // DMA Callbacks
 void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
+	FillDACBuffers(sample_index_x, DAC_BUFFER_SIZE/2);
 	sample_index_x += DAC_BUFFER_SIZE/2;
+	sample_index_y += DAC_BUFFER_SIZE/2;
+	sample_index_z += DAC_BUFFER_SIZE/2;
 	x_callback_count ++;
 }
 
 void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
+	FillDACBuffers(sample_index_x, DAC_BUFFER_SIZE/2);
 	sample_index_x += DAC_BUFFER_SIZE/2;
+	sample_index_y += DAC_BUFFER_SIZE/2;
+	sample_index_z += DAC_BUFFER_SIZE/2;
 	x_callback_count ++;
 }
 
-void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	y_callback_count ++;
-}
-
-void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
-	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	y_callback_count ++;
-}
-
-void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma){
-	if (hdma == &hdma_tim4_up){
-		FillDMABuffer_z(sample_index_z, DAC_BUFFER_SIZE/2);
-		sample_index_z += DAC_BUFFER_SIZE/2;
-		z_callback_count ++;
-	}
-}
-
-void PWM_DMA_HalfCpltTransferCallback(DMA_HandleTypeDef *hdma){
-	if (hdma == &hdma_tim4_up){
-		FillDMABuffer_z(sample_index_z, DAC_BUFFER_SIZE/2);
-		sample_index_z += DAC_BUFFER_SIZE/2;
-		z_callback_count ++;
-	}
-}
+//void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
+//	y_callback_count ++;
+//}
+//
+//void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
+//	y_callback_count ++;
+//}
+//
+//void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma){
+//	if (hdma == &hdma_tim4_up){
+//		z_callback_count ++;
+//	}
+//}
+//
+//void PWM_DMA_HalfCpltTransferCallback(DMA_HandleTypeDef *hdma){
+//	if (hdma == &hdma_tim4_up){
+//		z_callback_count ++;
+//	}
+//}
 
 // DMA Error Handlers
 void HAL_DAC_ErrorCallbackCh1(DAC_HandleTypeDef *hdac){
@@ -774,199 +718,37 @@ void HelloBrrt(){
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg, sizeof(msg) - 1, 1000);
 }
 
-//void ReceiveNextMessage(){
-//	uint32_t z_used_bytes = 0;
-//	if (HAL_UART_Receive_IT(&huart3, (uint8_t*)&z_used_bytes, 4) != HAL_OK){
-//		  Error_Handler();
-//	};
-//}
-//
-//void HAL_UART_RxCpltCallback(UART_HandleTypeDef *hdma){
-//	if (hdma != &huart3){
-//		return;
-//	}
-//
-//	const uint8_t msg[] = "Message Received\r\n";
-//	HAL_UART_Transmit(&huart3, (uint8_t*)msg, sizeof(msg) - 1, 1000);
-//
-//	ReceiveNextMessage();
-//}
 
 void ReceiveSettings(){
 	uint8_t msg_req_len[] = "Give length\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_req_len, sizeof(msg_req_len) - 1, 1000);
-	// even though z_used_bytes is a 32 bit, we need to digest it as 4x 8 bit chunks.
-	if (HAL_UART_Receive(&huart3, (uint8_t*)&z_used_bytes, 4, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
-	if (z_used_bytes > Z_VAL_STORE_SIZE){
+	// even though z_used_bytes is a 32 bit, we need to digest it as 4x 8 bit chunks... UART only sends one byte at a time.
+	if (HAL_UART_Receive(&huart3, (uint8_t*)&nSamps, 4, HAL_MAX_DELAY) != HAL_OK){
 		Error_Handler();
 		nSamps = 0U;
-		return;
 	};
 
-	nSamps = (uint32_t)Z_VAL_STORE_SIZE*8U/3U;
-//	if (nSamps != TOTAL_LENGTH){
-//		// TODO... total length is hard coded at the moment.
-//		uint8_t msg[] = "Sample count mismatch\r\n";
-//		HAL_UART_Transmit(&huart3, (uint8_t*)msg, sizeof(msg) - 1, 1000);
-//
-//		Error_Handler();
-//	};
+	// nSamps over 16-bit will exceed the maximum HAL UART length (size argument for the function is uint16)
+	if (nSamps > MAX_SAMPLES || nSamps > 65536U){
+		Error_Handler();
+		nSamps = 0U;
+	}
 
-	uint8_t msg_load_start[] = "Load data\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_start, sizeof(msg_load_start) - 1, 1000);
-	if (HAL_UART_Receive(&huart3, z_value_store, z_used_bytes, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+	uint8_t msg_load_z[] = "Load data z\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_z, sizeof(msg_load_z) - 1, 1000);
+	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_z, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+
+	uint8_t msg_load_x[] = "Load data x\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_x, sizeof(msg_load_x) - 1, 1000);
+	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_x, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+
+	uint8_t msg_load_y[] = "Load data y\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_y, sizeof(msg_load_y) - 1, 1000);
+	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_y, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
 
 	uint8_t msg_load_end[] = "Data loaded\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_end, sizeof(msg_load_end) - 1, 1000);
 	data_loaded = 1;
-}
-
-// Data Loading
-void PrepareData(){
-	PrepareData_x(0);
-	PrepareData_y(0);
-	PrepareData_z(0);
-}
-
-void PrepareData_x(uint32_t offset){
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_x[i] = 0;
-	}
-
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		uint16_t val;
-		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
-			val = 4095U * (((offset + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
-			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
-			if (val > 4095){
-				val = 0; // this is the retrace period per row
-			}
-		}
-		else{
-			val = 0; // this is the retrace period per scan
-		}
-		sample_array_x[(offset + i)%MAX_SAMPLES] = val;
-	}
-}
-
-void PrepareData_y(uint32_t offset){
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_y[i] = 0;
-	}
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		uint16_t val;
-		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
-			val = 4095U * ((offset + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
-			//val = 4095U * i / (count -1);
-			if (val > 4095){
-				val = 0; // this is the retrace period per row
-			}
-		}
-		else{
-			val = 0; // this is the retrace period per scan
-		}
-		sample_array_y[(offset + i) % MAX_SAMPLES] = 4095U-val;
-	}
-}
-
-void PrepareData_z(uint32_t offset){
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_z[i] = 0;
-	}
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		uint8_t val = Convert3BitBufferTo8Bit(z_value_store, i % z_value_3bit_count);
-		sample_array_z[(offset + i) % MAX_SAMPLES] = (uint32_t)val;
-	}
-}
-
-#define CHECKERBOARD_WIDTH 256
-#define CHECKERBOARD_HEIGHT 180
-#define CHECKERBOARD_SAMPLES (CHECKERBOARD_WIDTH * CHECKERBOARD_HEIGHT)
-
-void PrepareCheckerboard(){
-	nSamps = CHECKERBOARD_SAMPLES;
-	PrepareCheckerboard_x(0);
-	PrepareCheckerboard_y(0);
-	PrepareCheckerboard_z(0);
-}
-
-uint16_t i_samp_counter = 0 ;
-uint16_t i_samp_counter = 0 ;
-uint16_t i_samp_counter = 0 ;
-
-void PrepareCheckerboard_x(uint32_t offset){
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_x[i] = 0;
-	}
-
-
-	for (uint32_t i=0; i < CHECKERBOARD_SAMPLES; i++){
-		uint16_t val;
-//		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
-//			val = 4095U * (((offset + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
-//			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
-//			if (val > 4095){
-//				val = 0; // this is the retrace period per row
-//			}
-//		}
-//		else{
-//			val = 0; // this is the retrace period per scan
-//		}
-//		sample_array_x[(offset + i)%MAX_SAMPLES] = val;
-
-		if (i)
-	}
-}
-
-void PrepareCheckerboard_y(uint32_t offset){
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_y[i] = 0;
-	}
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		uint16_t val;
-		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
-			val = 4095U * ((offset + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
-			//val = 4095U * i / (count -1);
-			if (val > 4095){
-				val = 0; // this is the retrace period per row
-			}
-		}
-		else{
-			val = 0; // this is the retrace period per scan
-		}
-		sample_array_y[(offset + i) % MAX_SAMPLES] = 4095U-val;
-	}
-}
-
-void PrepareCheckerboard_z(uint32_t offset){
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		sample_array_z[i] = 0;
-	}
-
-	for (uint32_t i=0; i < MAX_SAMPLES; i++){
-		uint8_t val = Convert3BitBufferTo8Bit(z_value_store, i % z_value_3bit_count);
-		sample_array_z[(offset + i) % MAX_SAMPLES] = (uint32_t)val;
-	}
-}
-
-uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index){
-	uint32_t bit_index = index * 3;			// find the bit position of the value
-	uint32_t byte_index = bit_index / 8;	// find the index of the byte with the starting bit
-	uint32_t offset = bit_index % 8;		// find the extra gubbins beyond the integer byte
-
-	uint32_t word = data[byte_index];		// somewhere in this word is our 3 bit number
-	if (offset > 5){						// checks if the 3 bits cross into the next byte
-		word |= (uint32_t)data[byte_index + 1] << 8; //append the next byte to the word (left shift by a byte)
-	}
-
-	//return (word >> offset & 0x07);			// shift right by the number of bits, then AND with 00000111
-	return ((word >> offset) & 0x07U) * 29U / 7U;
 }
 
 /* USER CODE END 4 */
