@@ -68,7 +68,7 @@ static void MX_TIM4_Init(void);
 static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void SetupDMAs();
-void Register_PWM_DMA();
+//void Register_PWM_DMA();
 void FillDACBuffer_x(uint32_t start, uint32_t count);
 void FillDACBuffer_y(uint32_t start, uint32_t count);
 void FillDMABuffer_z(uint32_t start, uint32_t count);
@@ -99,9 +99,7 @@ uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
 //#define CHECKER_BOARD_TEST
 
 #define DAC_BUFFER_SIZE 1024
-uint32_t sample_index_x = 0;
-uint32_t sample_index_y = 0;
-uint32_t sample_index_z = 0;
+uint32_t sample_index = 0;
 
 // Image Options
 #define WIDTH 240
@@ -135,9 +133,7 @@ uint16_t buffer_y[DAC_BUFFER_SIZE];
 uint32_t buffer_z[DAC_BUFFER_SIZE];
 
 uint32_t idle_cpu_ctr = 0;
-volatile uint32_t x_callback_count = 0;
-volatile uint32_t y_callback_count = 0;
-volatile uint32_t z_callback_count = 0;
+volatile uint32_t callback_count = 0;
 
 /* USER CODE END 0 */
 
@@ -230,7 +226,7 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSI;
   RCC_OscInitStruct.PLL.PLLM = 4;
-  RCC_OscInitStruct.PLL.PLLN = 30;
+  RCC_OscInitStruct.PLL.PLLN = 60;
   RCC_OscInitStruct.PLL.PLLP = 2;
   RCC_OscInitStruct.PLL.PLLQ = 2;
   RCC_OscInitStruct.PLL.PLLR = 2;
@@ -249,7 +245,7 @@ void SystemClock_Config(void)
                               |RCC_CLOCKTYPE_D3PCLK1|RCC_CLOCKTYPE_D1PCLK1;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
   RCC_ClkInitStruct.SYSCLKDivider = RCC_SYSCLK_DIV1;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV2;
   RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV2;
   RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV2;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV2;
@@ -565,7 +561,7 @@ static void MX_GPIO_Init(void)
 
 // setup DMAS
 void SetupDMAs(){
-	Register_PWM_DMA();
+	//Register_PWM_DMA();
 	Init_BufferLoad();
 
 	// configure DMAs
@@ -620,10 +616,10 @@ void SetupDMAs(){
 //}
 
 void FillDACBuffers(uint32_t start, uint32_t count){
+	uint32_t samp_idx = start % nSamps;
+
 	for (uint32_t i = 0; i < count; i++){
-		uint32_t idx = start + i;
-		uint32_t buffer_idx = idx & (DAC_BUFFER_SIZE -1);
-		uint32_t samp_idx = idx % nSamps;
+		uint32_t buffer_idx = (start + i) & (DAC_BUFFER_SIZE - 1);
 
 		uint16_t val_x = sample_array_x[samp_idx];
 		uint16_t val_y = sample_array_y[samp_idx];
@@ -631,15 +627,17 @@ void FillDACBuffers(uint32_t start, uint32_t count){
 		buffer_x[buffer_idx] = val_x << 4; // convert from 8-bit to 12-bit
 		buffer_y[buffer_idx] = val_y << 4; // convert from 8-bit to 12-bit
 		buffer_z[buffer_idx] = val_z >> 1; // convert from 8-bit to 7-bit
+
+
+        samp_idx++;
+        if (samp_idx == nSamps) samp_idx = 0;
 	}
 }
 
 // Initial loading of buffer
 void Init_BufferLoad(){
 	FillDACBuffers(0, DAC_BUFFER_SIZE);
-	sample_index_x = DAC_BUFFER_SIZE;
-	sample_index_y = DAC_BUFFER_SIZE;
-	sample_index_z = DAC_BUFFER_SIZE;
+	sample_index = DAC_BUFFER_SIZE;
 }
 
 // start counting
@@ -651,19 +649,17 @@ void StartBrrt(){
 
 // DMA Callbacks
 void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffers(sample_index_x, DAC_BUFFER_SIZE/2);
-	sample_index_x += DAC_BUFFER_SIZE/2;
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	sample_index_z += DAC_BUFFER_SIZE/2;
-	x_callback_count ++;
+	uint32_t half_buf = DAC_BUFFER_SIZE>>1;
+	FillDACBuffers(sample_index, half_buf);
+	sample_index += half_buf;
+	callback_count ++;
 }
 
 void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
-	FillDACBuffers(sample_index_x, DAC_BUFFER_SIZE/2);
-	sample_index_x += DAC_BUFFER_SIZE/2;
-	sample_index_y += DAC_BUFFER_SIZE/2;
-	sample_index_z += DAC_BUFFER_SIZE/2;
-	x_callback_count ++;
+	uint32_t half_buf = DAC_BUFFER_SIZE>>1;
+	FillDACBuffers(sample_index, half_buf);
+	sample_index += half_buf;
+	callback_count ++;
 }
 
 //void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
