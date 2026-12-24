@@ -85,13 +85,18 @@ void PrepareData();
 void PrepareData_x(uint32_t offset);
 void PrepareData_y(uint32_t offset);
 void PrepareData_z(uint32_t offset);
+void PrepareCheckerboard();
+void PrepareCheckerboard_x(uint32_t offset);
+void PrepareCheckerboard_y(uint32_t offset);
+void PrepareCheckerboard_z(uint32_t offset);
+
 uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-//#define CHECKER_BOARD_TEST
+#define CHECKER_BOARD_TEST
 
 #define DAC_BUFFER_SIZE 1024
 uint32_t sample_index_x = 0;
@@ -619,8 +624,8 @@ void Register_PWM_DMA(){
 
 // buffer filling
 #ifdef CHECKER_BOARD_TEST
-	//#define RASTER_SIZE 128U
-	#define RASTER_SIZE 256U
+	#define RASTER_SIZE 128U
+	//#define RASTER_SIZE 256U
 	#define RASTER_MASK (RASTER_SIZE - 1U)
 	#define DAC_MAX (4096U / RASTER_SIZE)
 
@@ -658,21 +663,21 @@ void Register_PWM_DMA(){
 	void FillDACBuffer_x(uint32_t start, uint32_t count){
 		for (uint32_t i = 0; i < count; i++){
 			uint32_t idx = start + i;
-			buffer_x[idx % DAC_BUFFER_SIZE] = sample_array_x[ idx % MAX_SAMPLES];
+			buffer_x[idx % DAC_BUFFER_SIZE] = sample_array_x[ idx % nSamps];
 		}
 	}
 
 	void FillDACBuffer_y(uint32_t start, uint32_t count){
 		for (uint32_t i = 0; i < count; i++){
 			uint32_t idx = start + i;
-			buffer_y[idx % DAC_BUFFER_SIZE] = sample_array_y[ idx % MAX_SAMPLES];
+			buffer_y[idx % DAC_BUFFER_SIZE] = sample_array_y[ idx % nSamps];
 		}
 	}
 
 	void FillDMABuffer_z(uint32_t start, uint32_t count){
 		for (uint32_t i = 0; i < count; i++){
 			uint32_t idx = start + i;
-			buffer_z[idx % DAC_BUFFER_SIZE] = sample_array_z[ idx % MAX_SAMPLES];
+			buffer_z[idx % DAC_BUFFER_SIZE] = sample_array_z[ idx % nSamps];
 		}
 	}
 #endif
@@ -798,7 +803,7 @@ void ReceiveSettings(){
 		return;
 	};
 
-	nSamps = (uint32_t)z_value_store*8U/3U;
+	nSamps = (uint32_t)Z_VAL_STORE_SIZE*8U/3U;
 //	if (nSamps != TOTAL_LENGTH){
 //		// TODO... total length is hard coded at the moment.
 //		uint8_t msg[] = "Sample count mismatch\r\n";
@@ -868,6 +873,78 @@ void PrepareData_y(uint32_t offset){
 }
 
 void PrepareData_z(uint32_t offset){
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		sample_array_z[i] = 0;
+	}
+
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		uint8_t val = Convert3BitBufferTo8Bit(z_value_store, i % z_value_3bit_count);
+		sample_array_z[(offset + i) % MAX_SAMPLES] = (uint32_t)val;
+	}
+}
+
+#define CHECKERBOARD_WIDTH 256
+#define CHECKERBOARD_HEIGHT 180
+#define CHECKERBOARD_SAMPLES (CHECKERBOARD_WIDTH * CHECKERBOARD_HEIGHT)
+
+void PrepareCheckerboard(){
+	nSamps = CHECKERBOARD_SAMPLES;
+	PrepareCheckerboard_x(0);
+	PrepareCheckerboard_y(0);
+	PrepareCheckerboard_z(0);
+}
+
+uint16_t i_samp_counter = 0 ;
+uint16_t i_samp_counter = 0 ;
+uint16_t i_samp_counter = 0 ;
+
+void PrepareCheckerboard_x(uint32_t offset){
+
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		sample_array_x[i] = 0;
+	}
+
+
+	for (uint32_t i=0; i < CHECKERBOARD_SAMPLES; i++){
+		uint16_t val;
+//		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
+//			val = 4095U * (((offset + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
+//			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
+//			if (val > 4095){
+//				val = 0; // this is the retrace period per row
+//			}
+//		}
+//		else{
+//			val = 0; // this is the retrace period per scan
+//		}
+//		sample_array_x[(offset + i)%MAX_SAMPLES] = val;
+
+		if (i)
+	}
+}
+
+void PrepareCheckerboard_y(uint32_t offset){
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		sample_array_y[i] = 0;
+	}
+
+	for (uint32_t i=0; i < MAX_SAMPLES; i++){
+		uint16_t val;
+		if ((offset + i)%MAX_SAMPLES < MOST_LENGTH ){
+			val = 4095U * ((offset + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
+			//val = 4095U * i / (count -1);
+			if (val > 4095){
+				val = 0; // this is the retrace period per row
+			}
+		}
+		else{
+			val = 0; // this is the retrace period per scan
+		}
+		sample_array_y[(offset + i) % MAX_SAMPLES] = 4095U-val;
+	}
+}
+
+void PrepareCheckerboard_z(uint32_t offset){
 	for (uint32_t i=0; i < MAX_SAMPLES; i++){
 		sample_array_z[i] = 0;
 	}
