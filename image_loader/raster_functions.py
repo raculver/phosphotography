@@ -1,6 +1,7 @@
 import numpy as np
 
 def get_scan_boustrophedon(width, height, invert_y = False):
+    '''These functions have been written deliberately verbosely with the intention of eventually mapping these over to c'''
     nSamps = height * width
     
     idx_lookup = [0]*nSamps # maps the flattened image indices to raster scan indices
@@ -27,6 +28,7 @@ def get_scan_boustrophedon(width, height, invert_y = False):
     return idx_lookup, x_data, y_data
 
 def get_scan_serpentine(width, height, invert_y = False):
+    '''These functions have been written deliberately verbosely with the intention of eventually mapping these over to c'''
     nSamps = height * width
     
     idx_lookup = [0]*nSamps 

@@ -4,19 +4,23 @@ import serial
 import struct
 import numpy as np
 from time import sleep
-
-Z_BYTES_SIZE = 18750; ## will use 3 bit numbers 18750 * 8 /3 = 50 kS
+from raster_functions import get_scan_boustrophedon, get_scan_serpentine, apply_lookup, show_raster_plot
 
 port_name = "COM6"
 
-def image_to_raster_pattern(img_path, show = False, out_shape = (240,180), retrace = 0.1, final_retrace=0.1):
-    orig_width, orig_height = out_shape
+def image_to_raster_pattern(img_path, width = 240, height = 180, retrace=0, show = False, simulate = False, method = 'Serpentine'):
+    '''
+    outshape specified as (height, width)
+    '''
+    meth = method.lower()[:4]
+    assert (meth in ["serp", "bous"]), "Method must be serpentine or boustrophedon"
+    # Load image
     img = cv2.imread(img_path)
     img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     
     # increase contrast
-#    gamma = 2.0
-#    img = np.clip(255.0 * (img/255.0) ** gamma, 0, 255).astype(np.uint8)
+    #    gamma = 2.0
+    #    img = np.clip(255.0 * (img/255.0) ** gamma, 0, 255).astype(np.uint8)
     if True:
         lo = np.percentile(img, 5)
         hi = np.percentile(img, 75)
@@ -24,26 +28,31 @@ def image_to_raster_pattern(img_path, show = False, out_shape = (240,180), retra
         img = np.clip(img, 0, 255).astype(np.uint8)
     
     # invert
-    img = np.clip(255-img, 0, 255).astype(np.uint8)    
+    #img = np.clip(255-img, 0, 255).astype(np.uint8)
     
-    out_shape_retrace = np.array([orig_height, orig_width*1.1],dtype = int)
-    retr_width = out_shape_retrace[1]
-    img_onscreen = cv2.resize(img, out_shape)
-    img = np.zeros(out_shape_retrace, dtype = img_onscreen.dtype)
-    img[:orig_height,:orig_width] = img_onscreen
 
-    if show: show_img(img)
-    ys, xs = np.mgrid[0:orig_height, 0:retr_width]
+    # Resize
+    img = cv2.resize(img, (width, height))
+    
+    # Have a look at it
+    if show: show_img(img)  
 
-    # deal with retracing samples
-    x_retracing = xs>=orig_width
-    xs[x_retracing] = 0 # whip back to x start
-    ys[x_retracing] += 1
-    ys[ys>=orig_height] = 0 # whip back to y start
-
-    # final starting position retrace
-    restart_retrace = np.zeros(int(final_retrace*orig_width))
-    return np.hstack([xs.flatten(),restart_retrace]).astype(int), np.hstack([ys.flatten(),restart_retrace]).astype(int), np.hstack([img.flatten(),restart_retrace]).astype(img.dtype)
+    # convert to raster pattern
+    if meth == "serp":
+        idx_lookup, x_data, y_data = get_scan_serpentine(width, height, invert_y=True) # invert y because y=0 is bottom of oscilloscope screen
+    else:
+        idx_lookup, x_data, y_data = get_scan_boustrophedon(width, height, invert_y=True) # invert y because y=0 is bottom of oscilloscope screen
+    z_data = apply_lookup(img, idx_lookup)    
+    
+    if simulate:
+        f1 = show_raster_plot(x_data, y_data, "Boustrophedon Scan for {} x {} pixels".format(width, height), z_data, normalise=False)
+    
+    # add retrace samples if you like
+    retrace_samps = np.zeros(retrace)
+    x_samps = np.hstack([x_data, retrace_samps]).astype(int),
+    y_samps = np.hstack([y_data, retrace_samps]).astype(int),
+    z_samps = np.hstack([z_data, retrace_samps]).astype(img.dtype)
+    return x_samps, y_data, z_samps
 
 def show_img(img):
     cv2.imshow("", img)
@@ -94,19 +103,16 @@ def send_data(zbin, monitor = True):
         sleep(0.5)
     s.close()
 
-def recon(xs, ys, zs, show = False):
-    out_shape = (ys.max() + 1, xs.max() + 1)
-    img = np.zeros(out_shape, dtype = zs.dtype)
-    [img.__setitem__((y,x),convert_8bit_to_3bit(z)*32) for x,y,z in zip(x,y,z)]
-    if show: show_img(img)
-
 if __name__ == "__main__":    
     img_path = "data/typhoon.jpg"
-    x,y,z = image_to_raster_pattern(img_path, show = False)
-    #recon(x,y,z, True)
+    width = 240
+    height = 180
+    retrace = 0
     
-    z3 = convert_8bit_to_3bit(z)
-    print(len(z), len(z3))
-    zbin = convert_3bit_to_binary(z3)
-    send_data (zbin)
+    x,y,z = image_to_raster_pattern(img_path, width, height, retrace, show = False)
+    
+    #z3 = convert_8bit_to_3bit(z)
+    #print(len(z), len(z3))
+    #zbin = convert_3bit_to_binary(z3)
+    #send_data (zbin)
 
