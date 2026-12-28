@@ -46,13 +46,14 @@ def image_to_raster_pattern(img_path, width = 240, height = 180, retrace=0, show
     
     if simulate:
         f1 = show_raster_plot(x_data, y_data, "Boustrophedon Scan for {} x {} pixels".format(width, height), z_data, normalise=False)
-    
+
     # add retrace samples if you like
     retrace_samps = np.zeros(retrace)
-    x_samps = np.hstack([x_data, retrace_samps]).astype(int),
-    y_samps = np.hstack([y_data, retrace_samps]).astype(int),
+    x_samps = np.hstack([x_data, retrace_samps]).astype(int)
+    y_samps = np.hstack([y_data, retrace_samps]).astype(int)
     z_samps = np.hstack([z_data, retrace_samps]).astype(img.dtype)
-    return x_samps, y_data, z_samps
+    
+    return x_samps, y_samps, z_samps
 
 def show_img(img):
     cv2.imshow("", img)
@@ -117,7 +118,7 @@ if __name__ == "__main__":
     img_path = "data/typhoon.jpg"
     width = 240
     height = 180
-    retrace = 0
+    retrace = 0  
     
     x,y,z = image_to_raster_pattern(img_path, width, height, retrace, show = False)
     
