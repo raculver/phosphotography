@@ -14,6 +14,7 @@ Another motivator for the project was that whilst I had used Arduino microcontro
 Also, the idea of rendering images on glowing green phosphor is just fucking cool. So the project went ahead...
 
 # Contents
-[Part 1: Mountaineering with the STM32 Nucleo F446RE]("/part01_initial_tests.md")
-[Part 2: Getting More Serious with the STM32 Nucleo H753ZI]("/part02_serious_design.md")
-[Part 3: Optimising The Approach]("/part03_optimising.md")
+
+- [Part 1: Mountaineering with the STM32 Nucleo F446RE](part01_initial_tests.md)
+- [Part 2: Getting More Serious with the STM32 Nucleo H753ZI](part02_serious_design.md)
+- [Part 3: Optimising The Approach](part03_optimising.md)
