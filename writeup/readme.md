@@ -96,9 +96,9 @@ I will skip the details, but I was able to get two arbitrary waveforms being pop
 
 ## Attempting to Add a Third Axis
 
-So obviously there are only 2 DAC channels on the Nucleo F446RE, but I need 3 channels for x,y and z. For the z axis, my thinking was that I might be able to use the duty cycle of a PWM channel. By modifying the duty cycle of the PWM channel once per x-y value, I might be able to get away without a third analogue channel.
+So obviously there are only 2 DAC channels on the Nucleo F446RE, but I needed 3 channels for x,y and z. For the z axis, my thinking was that I might be able to use the duty cycle of a PWM channel. By modifying the duty cycle of the PWM channel once per x-y value, I might be able to get away without a third analogue channel.
 
-To do this, I needed a separate clock to the DAC trigger clock. I needed the second clock to tick much faster, and factor of how much faster would set the number of PWM sample bits that I could use to modulate the intensity. I chose a factor of 8, meaning that I'd have 8 discrete values of greyscale to work with. If my DAC channels were being updated at 1 MHz (reasonable if I have about 50k pixels that I want to draw at 20 Hz), the PWM would need to run at 8 MHz.
+To do this, I believed I needed a separate clock to the DAC trigger clock (in hindsight, this was not the case). I wanted the second clock to tick much faster (because I got confused) so I decided to use a DAC channel update frequency of 1 MHz (reasonable with about 50k pixels that I wanted to draw at 20 Hz) and a PWM update frequency of 8 MHz. In hindsight, these could have been updating at the same frequency. I was learning, okay?
 
 Taking this approach meant I needed another timer, which meant I needed to go back into CubeMX. One thing led to another and I decided to make another completely fresh project again. Setting up the exact specifics of the DMA and clock interaction is too much info at this stage, but I will describe the specifics of the configuration with diagrams later. We have more failures to talk about before we get there.
 
@@ -147,9 +147,13 @@ Also, all rows were being scanned left-to-right. In everything else I was strugg
 
 ## 3-Bit Z Values
 
-Remember my Z values are being PWM-driven. The fraction between the rate of my PWM clock and my clock that triggers the DAC sets how many PWM count units I have to play with to vary intensity. If the DAC triggers at 1 MHz, and my PWM triggers at 8 MHz, then I have 8 elements of a single PWM cycle. This gives me 8 unique intensity values I can play with, equivalent to a 3-bit value per pixel.
+As mentioned, I had to use 3-bit greyscale values for my z samples to limit my SRAM usage. Since my Z values were being PWM-driven, I had to DMA the duty cycle of this PWM waveform to vary the intensity. For 3-bit values, this requied enough PWM flexibility to enable 8 unique duty cycles for each x-y sample.
 
-To store these values, I decided to use an 8-bit array. The length of the 8-bit array that I ended up using was 18750, which came from 50000 (roughly 47544 samples with a bit of headroom) times by 3, divided by 8. 
+IMPORTANT. At this phase of the project, I got confused and thought for some reason that if I was writing 8 unique duty cycle lengths (3-bit values) at 1 MHz, then I would need to have the timer actually running at 8 MHz to be able to divide the 1 MHz period into 8 elements. This is almost correct, but not quite. In STM32, there is a difference between clocks and timers. PWM waveforms are derived from timers, and timers are derived from clocks. You can have a *timer* running at 1 MHz, PWM'ing at 1 MHz. The number of unique duty cycle lengths you can have depends on the number of *clock* cycles that defines your timer period. In this case, the APB1 bus clock. If the total 1 MHz period is 8 (period = 7) or more clock cycles, then you can have 8 or more unique duty cycles... Forgive me for this confusion, because it takes me all the way until Part 3 to resolve this confusion.
+
+At this point, my PWM frequency was 8 times the DAC frequency, meaning while I might have had 8 (or more) unique intensity values I can play with (equivalent to a 3-bit value per pixel), I also had 8 periods of this waveform for each x-y sample. This was completely unneccesary, but as I say, I was confused.
+
+To store these values, I decided to use an 8-bit array, as there are no native 3-bit datatypes. The length of the 8-bit array that I ended up using was 18750, which came from 50000 (roughly 47544 samples with a bit of headroom) times by 3, divided by 8. 
 
 50000 × 3 / 8 = 18750
 
@@ -259,7 +263,7 @@ I had decided to the Nucleo H753ZI, which had considerably better specs than the
     - 50k samples, 8 bit, stored in SRAM (could avoid SRAM usage and generate during DMA buffer transfer callbacks)
 - Modulation of the Z channel
     - PWM style modulation of Z channel
-    - Target 8 MHz rate (duty cycle has 8 unique values). This corresponds to writing a 3-bit value for each sample of the X,Y data.
+    - Target 8 MHz rate... see my confusion in Part 1 as to why I chose this frequency.
     - DMA of CCR for the PWM channel
     - There will be 50k unique samples (one sample will last for 8 PWM ticks, i,e, a full x-y period).
 - All three channels (2 DAC and 1 PWM) must be synchronised, and start counting at the same time (no software timing dependencies)
@@ -326,7 +330,7 @@ As with Part 1, you can tell which Advanced Peripheral Bus (APB) the timers are 
 
 The STM32 clock configuration screen is too large to add here, but just know the APB1 timer was set to 240 MHz.
 
-In hindsight, I'm not a fan of the awkward period durations. A period of 30 isn't nicely divisible for my 3-bit number approach that I had been using previously. [TODO] I will also be able later to increase the z bit depth, given that I have a longer PWM period to play with.
+In hindsight, my approach to having a higher PWM frequency didn't make any sense, and the period of 30 clock divisions per sample was not only unneccesary but was very awkward, as it didn't divide nicely with the 3-bit number system I had been using. In the next part of this project, I overhaul this aspect completely.
 
 ## Configuring UART
 
@@ -490,7 +494,7 @@ After a good deal of slogging, I finally had my image being displayed! It looked
   <source src="https://github.com/raculver/phosphotography/blob/main/writeup/images/first_image.mp4" type="video/mp4">
 </video>
 
-A few issues / improvements that I have noted for Part 3:
+A few issues / improvements that I noted at the time, and addressed in Part 3:
 - The contrast is bad. Part of the problem is that the H753ZI only generates 3.3V on the PWM, but the scope requires 5V for extinction. That said, I know the contrast can improve based on my checkerboard tests. I also have more than 8 bits to play with in my PWM sequence. I also have more AXI-SRAM for z value storage. PWM period to 32 to enable 5-bit shading rather than 3-bit.
 - The screen is flickery and annoying. 20 Hz isn't enough. 40 Hz would be better.
 - The retrace logic is annoying and pointless... it's not needed and it just adds a bunch of confusing logic to the x,y waveform generation.
@@ -505,3 +509,8 @@ https://github.com/raculver/phosphotography/tree/a6194e13b4843a88614709549d42ed9
 1. <a id="ref1"></a>https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
 2. <a id="ref2"></a> https://www.st.com/resource/en/reference_manual/rm0433-stm32h742-stm32h743753-and-stm32h750-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf "RM0433 Reference Manual")
 3. <a id="ref3"></a> https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf "UM2407 User Manual")
+
+
+# Part 3: Optimising The Approach
+
+Placeholder
