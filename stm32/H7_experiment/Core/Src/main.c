@@ -85,6 +85,7 @@ void PrepareData();
 void PrepareData_x(uint32_t offset);
 void PrepareData_y(uint32_t offset);
 void PrepareData_z(uint32_t offset);
+void PrepareDataWatchPointTrace();
 //void PrepareCheckerboard();
 //void PrepareCheckerboard_x(uint32_t offset);
 //void PrepareCheckerboard_y(uint32_t offset);
@@ -132,7 +133,8 @@ uint16_t buffer_x[DAC_BUFFER_SIZE];
 uint16_t buffer_y[DAC_BUFFER_SIZE];
 uint32_t buffer_z[DAC_BUFFER_SIZE];
 
-uint32_t idle_cpu_ctr = 0;
+volatile uint32_t idle_cpu_ctr = 0;
+volatile uint32_t cycle_count = 0;
 volatile uint32_t callback_count = 0;
 
 /* USER CODE END 0 */
@@ -157,7 +159,7 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+  PrepareDataWatchPointTrace();
   /* USER CODE END Init */
 
   /* Configure the system clock */
@@ -559,6 +561,12 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
+void PrepareDataWatchPointTrace(){
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CYCCNT = 0;
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
 // setup DMAS
 void SetupDMAs(){
 	//Register_PWM_DMA();
@@ -618,6 +626,8 @@ void SetupDMAs(){
 void FillDACBuffers(uint32_t start, uint32_t count){
 	uint32_t samp_idx = start % nSamps;
 
+	uint32_t cycle_start = DWT->CYCCNT;
+
 	for (uint32_t i = 0; i < count; i++){
 		uint32_t buffer_idx = (start + i) & (DAC_BUFFER_SIZE - 1);
 
@@ -628,10 +638,11 @@ void FillDACBuffers(uint32_t start, uint32_t count){
 		buffer_y[buffer_idx] = val_y << 4; // convert from 8-bit to 12-bit
 		buffer_z[buffer_idx] = val_z >> 1; // convert from 8-bit to 7-bit
 
-
         samp_idx++;
         if (samp_idx == nSamps) samp_idx = 0;
 	}
+
+	cycle_count = DWT->CYCCNT - cycle_start;
 }
 
 // Initial loading of buffer
