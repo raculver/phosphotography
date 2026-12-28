@@ -605,7 +605,7 @@ void SetupDMAs(){
 void FillDACBuffers(uint32_t start, uint32_t count){
 	uint32_t samp_idx = start % user_n_samps;
 
-	uint32_t cycle_start = DWT->CYCCNT;
+	uint32_t cycle_start = DWT->CYCCNT;  // Data Watchpoint and Trace Cycle Counter for debugging
 
 	for (uint32_t i = 0; i < count; i++){
 		uint32_t buffer_idx = (start + i) & (DAC_BUFFER_SIZE - 1);
@@ -621,7 +621,7 @@ void FillDACBuffers(uint32_t start, uint32_t count){
         if (samp_idx == user_n_samps) samp_idx = 0;
 	}
 
-	cycle_count = DWT->CYCCNT - cycle_start;
+	cycle_count = DWT->CYCCNT - cycle_start; // Data Watchpoint and Trace Cycle Counter for debugging
 }
 
 // Initial loading of buffer
@@ -759,6 +759,7 @@ void PrepareSerpentineRaster(){
 		}
 	}
 
+	// final column that completes serpent loop
 	// remember uint32_t i can't go negative...
 	for (uint32_t i = user_height; i-- > 0;) {
 		uint32_t iSamp = i*user_width;
@@ -768,6 +769,7 @@ void PrepareSerpentineRaster(){
 		ctr += 1;
 	}
 
+	// Apply lookup to z
 	for (uint32_t i=0; i<user_n_samps; i++){
 		uint32_t raster_idx = idx_lookup[i];
 		sample_array_z[raster_idx] = sample_array_z_flat[i];
