@@ -8,7 +8,7 @@ from raster_functions import get_scan_boustrophedon, get_scan_serpentine, apply_
 
 port_name = "COM6"
 
-def image_to_raster_pattern(img_path, width = 240, height = 180, retrace=0, show = False, simulate = False, method = 'Serpentine'):
+def image_to_raster_pattern(img_path, width = 240, height = 180, retrace=0, show = False, simulate = False, method = 'Serpentine', contrast_enhance = True):
     '''
     outshape specified as (height, width)
     '''
@@ -21,11 +21,11 @@ def image_to_raster_pattern(img_path, width = 240, height = 180, retrace=0, show
     # increase contrast
     #    gamma = 2.0
     #    img = np.clip(255.0 * (img/255.0) ** gamma, 0, 255).astype(np.uint8)
-    if True:
+    if contrast_enhance:
         lo = np.percentile(img, 5)
         hi = np.percentile(img, 75)
         img = 255.0 * (img.astype(np.float32) - lo) / (hi-lo)
-        img = np.clip(img, 0, 255).astype(np.uint8)
+    img = np.clip(img, 0, 255).astype(np.uint8)
     
     # invert
     #img = np.clip(255-img, 0, 255).astype(np.uint8)
@@ -121,6 +121,6 @@ if __name__ == "__main__":
     retrace = 0  
     
     x,y,z = image_to_raster_pattern(img_path, width, height, retrace, show = False)
-    
+        
     send_data(x,y,z)
 

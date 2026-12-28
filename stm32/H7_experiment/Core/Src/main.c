@@ -192,7 +192,7 @@ int main(void)
 
   while (1)
   {
-	idle_cpu_ctr++;
+	  idle_cpu_ctr++;
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
