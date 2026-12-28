@@ -68,10 +68,7 @@ static void MX_TIM4_Init(void);
 static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void SetupDMAs();
-//void Register_PWM_DMA();
-void FillDACBuffer_x(uint32_t start, uint32_t count);
-void FillDACBuffer_y(uint32_t start, uint32_t count);
-void FillDMABuffer_z(uint32_t start, uint32_t count);
+void FillDACBuffers(uint32_t start, uint32_t count);
 void Init_BufferLoad();
 void StartBrrt();
 void PWM_DMA_CpltTransferCallback(DMA_HandleTypeDef *hdma);
@@ -81,46 +78,22 @@ void HelloWorld();
 void HelloBrrt();
 void ReceiveNextMessage();
 void ReceiveSettings();
-void PrepareData();
-void PrepareData_x(uint32_t offset);
-void PrepareData_y(uint32_t offset);
-void PrepareData_z(uint32_t offset);
+void PrepareSerpentineRaster();
 void PrepareDataWatchPointTrace();
-//void PrepareCheckerboard();
-//void PrepareCheckerboard_x(uint32_t offset);
-//void PrepareCheckerboard_y(uint32_t offset);
-//void PrepareCheckerboard_z(uint32_t offset);
-
-uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-//#define CHECKER_BOARD_TEST
-
 #define DAC_BUFFER_SIZE 1024
 uint32_t sample_index = 0;
 
 // Image Options
-#define WIDTH 240
-#define HEIGHT 180
-#define RETRACE 24
-#define WIDTH_RETRACE (WIDTH + RETRACE)
-
-// Data storage options
-#define Z_VAL_STORE_SIZE 18750 // byte count of stored z values
-#define MAX_SAMPLES (Z_VAL_STORE_SIZE * 8U / 3U)
-const uint32_t MOST_LENGTH = HEIGHT*WIDTH_RETRACE;
-const uint32_t TOTAL_LENGTH = MOST_LENGTH + RETRACE;
-uint32_t z_value_3bit_count = Z_VAL_STORE_SIZE * 8 / 3; // 3bit count
-uint32_t z_used_bytes = 0; //... actual number of bytes being sent over UART
-uint32_t nSamps = 0; //actual number of samps loaded
-uint8_t z_value_store[Z_VAL_STORE_SIZE]; // 50k x 3 bit samples.
-
-
-uint32_t width = 240;
-uint32_t height = 180
+#define MAX_SAMPLES 65536
+volatile uint32_t user_width = 240;
+volatile uint32_t user_height = 180;
+volatile uint32_t user_n_samps = 0; //actual number of samps loaded
+const uint32_t invert_y = 1; // draw top to bottom or not.
 
 uint8_t data_loaded = 0;
 
@@ -132,7 +105,7 @@ __attribute__((section(".dma_buffer"), aligned(32)))
 uint8_t sample_array_y [MAX_SAMPLES];
 // store this in AXI SRAM (default)
 uint8_t sample_array_z [MAX_SAMPLES];
-uint8_t sample_array_z_temp [MAX_SAMPLES];
+uint8_t sample_array_z_flat [MAX_SAMPLES];
 
 //uint32_t sample_array_z [50000];
 uint16_t buffer_x[DAC_BUFFER_SIZE];
@@ -630,7 +603,7 @@ void SetupDMAs(){
 //}
 
 void FillDACBuffers(uint32_t start, uint32_t count){
-	uint32_t samp_idx = start % nSamps;
+	uint32_t samp_idx = start % user_n_samps;
 
 	uint32_t cycle_start = DWT->CYCCNT;
 
@@ -645,7 +618,7 @@ void FillDACBuffers(uint32_t start, uint32_t count){
 		buffer_z[buffer_idx] = val_z >> 1; // convert from 8-bit to 7-bit
 
         samp_idx++;
-        if (samp_idx == nSamps) samp_idx = 0;
+        if (samp_idx == user_n_samps) samp_idx = 0;
 	}
 
 	cycle_count = DWT->CYCCNT - cycle_start;
@@ -669,14 +642,12 @@ void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
 	uint32_t half_buf = DAC_BUFFER_SIZE>>1;
 	FillDACBuffers(sample_index, half_buf);
 	sample_index += half_buf;
-	callback_count ++;
 }
 
 void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
 	uint32_t half_buf = DAC_BUFFER_SIZE>>1;
 	FillDACBuffers(sample_index, half_buf);
 	sample_index += half_buf;
-	callback_count ++;
 }
 
 //void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
@@ -733,61 +704,55 @@ void HelloBrrt(){
 
 
 void ReceiveSettings(){
-	uint8_t msg_req_len[] = "Give length\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg_req_len, sizeof(msg_req_len) - 1, 1000);
-	// even though z_used_bytes is a 32 bit, we need to digest it as 4x 8 bit chunks... UART only sends one byte at a time.
-	if (HAL_UART_Receive(&huart3, (uint8_t*)&nSamps, 4, HAL_MAX_DELAY) != HAL_OK){
+	uint8_t msg_req_w[] = "Give width\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg_req_w, sizeof(msg_req_w) - 1, 1000);
+	if (HAL_UART_Receive(&huart3, (uint8_t*)&user_width, 4, HAL_MAX_DELAY) != HAL_OK){
 		Error_Handler();
-		nSamps = 0U;
+	};
+
+	uint8_t msg_req_h[] = "Give height\r\n";
+	HAL_UART_Transmit(&huart3, (uint8_t*)msg_req_h, sizeof(msg_req_h) - 1, 1000);
+	if (HAL_UART_Receive(&huart3, (uint8_t*)&user_height, 4, HAL_MAX_DELAY) != HAL_OK){
+		Error_Handler();
 	};
 
 	// nSamps over 16-bit will exceed the maximum HAL UART length (size argument for the function is uint16)
-	if (nSamps > MAX_SAMPLES || nSamps > 65536U){
+	user_n_samps = user_height * user_width;
+	if (user_n_samps > MAX_SAMPLES || user_n_samps > 65536U){
 		Error_Handler();
-		nSamps = 0U;
+		user_n_samps = 0U;
 	}
 
 	uint8_t msg_load_z[] = "Load data z\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_z, sizeof(msg_load_z) - 1, 1000);
-	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_z_temp, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
-
-
-//	uint8_t msg_load_x[] = "Load data x\r\n";
-//	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_x, sizeof(msg_load_x) - 1, 1000);
-//	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_x, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
-
-//	uint8_t msg_load_y[] = "Load data y\r\n";
-//	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_y, sizeof(msg_load_y) - 1, 1000);
-//	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_y, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_z_flat, user_n_samps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
 
 	uint8_t msg_load_end[] = "Data loaded\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_end, sizeof(msg_load_end) - 1, 1000);
-	PrepareData();
+	PrepareSerpentineRaster();
 	data_loaded = 1;
 }
 
-void PrepareData(){;
-	uint32_t invert_y = 1;
-	uint32_t n_samps = height * width;
-	uint32_t idx_lookup [65536];
+void PrepareSerpentineRaster(){
+	uint32_t idx_lookup [MAX_SAMPLES];
 	uint32_t ctr = 0;
 
 	// Calculate samples and lookup
-	for (uint32_t i=0; i<height; i++){
+	for (uint32_t i=0; i<user_height; i++){
 		if (i%2 == 0){
-			for (uint32_t j=1; j<width; j++){
-				uint32_t iSamp = i*width + j;
+			for (uint32_t j=1; j<user_width; j++){
+				uint32_t iSamp = i*user_width + j;
 				sample_array_x[ctr] = j;
-				sample_array_y[ctr] = (invert_y > 0) ? height - 1 - i : i;
+				sample_array_y[ctr] = (invert_y > 0) ? user_height - 1 - i : i;
 				idx_lookup[iSamp] = ctr;
 				ctr += 1;
 			}
 		}
 		else{
-			for(uint32_t j= width-1; j>0; j--){
-				uint32_t iSamp = i*width + j;
+			for(uint32_t j= user_width-1; j>0; j--){
+				uint32_t iSamp = i*user_width + j;
 				sample_array_x[ctr] = j;
-				sample_array_y[ctr] = (invert_y > 0) ? height - 1 - i : i;
+				sample_array_y[ctr] = (invert_y > 0) ? user_height - 1 - i : i;
                 idx_lookup[iSamp] = ctr;
                 ctr += 1;
 			}
@@ -795,17 +760,17 @@ void PrepareData(){;
 	}
 
 	// remember uint32_t i can't go negative...
-	for (uint32_t i = height; i-- > 0;) {
-		uint32_t iSamp = i*width;
+	for (uint32_t i = user_height; i-- > 0;) {
+		uint32_t iSamp = i*user_width;
 		sample_array_x[ctr] = 0;
-		sample_array_y[ctr] = (invert_y > 0) ? height - 1 - i : i;
+		sample_array_y[ctr] = (invert_y > 0) ? user_height - 1 - i : i;
 		idx_lookup[iSamp] = ctr;
 		ctr += 1;
 	}
 
-	for (uint32_t i=0; i<n_samps; i++){
+	for (uint32_t i=0; i<user_n_samps; i++){
 		uint32_t raster_idx = idx_lookup[i];
-		sample_array_z[raster_idx] = sample_array_z_temp[i];
+		sample_array_z[raster_idx] = sample_array_z_flat[i];
 	}
 }
 
