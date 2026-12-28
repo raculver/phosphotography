@@ -5,9 +5,9 @@ Dec 2026
 This is a mostly chronological report of how I carried out this project, and my learnings along the way. For a more succinct description of the finished product, please see [Link].
 
 # Introduction
-The motivation behind this project was that I love playing with my Tektronic 2225 oscilloscope, and I just wanted to find an interesting use case for the Z-modulation feature, which, as far as I know is completely absent on all modern, digital oscilloscopes. For this reason, I decided to start this project, with the goal of rendering images on the oscilloscope screen.
+The motivation behind this project was that I love playing with my Tektronix 2225 oscilloscope, and I just wanted to find an interesting use case for the Z-modulation feature, which, as far as I know is completely absent on all modern, digital oscilloscopes. For this reason, I decided to start this project, with the goal of rendering images on the oscilloscope screen.
 
-<img src="./images/Tek2225.jpeg" alt="Behold, the Tektronic 2225." width="80%"/>
+<img src="./images/Tek2225.jpeg" alt="Behold, the Tektronix 2225." width="80%"/>
 
 Another motivator for the project was that whilst I had used Arduino microcontrollers before, I had never needed to set up Direct Memory Access (DMA) and DAC buffering with robust hardware timing. These skills would be needed to raster through an image of severals 10'000s of pixels at (at least) 30 Hz. The DMA and hardware timing and synchronisations skills are looking increasingly relevant for my job, so this project couldn't have come at a better time, really.
 
@@ -117,10 +117,11 @@ This version of the repo has the relevant channels and DMAs configured:
 https://github.com/raculver/phosphotography/blob/3642c0c9e5e70544de985c7f8d9b74819babce45/stm32/Core/Src/main.c
 
 ## Flash Memory vs SRAM
+<a id="SRAM"></a>
 
 My initial plan was to create (x,y,z) voltages in Python and send these to the STM32 over USB Serial (UART). One problem I wasn't expecting to run into on this project was that I would struggle fulfil the basic requirement of storing the (x,y,z) data on the board required to display a single image. My test image at this stage was 240 by 180 pixels. I had included a 10% retrace period on each row (completely unnecessary in retrospect), then an aditional row to slew back up the y axis after working the final row. The idea of the retrace period is to give the scope time to scan back to the first position on the row.
 
-<img src="./images/retrace.svg" alt="Image showing the concept of retrace" width="70%"/>
+<img src="./images/" alt="Image showing the concept of retrace" width="70%"/>
 
 This came to 180 × (240 + 24 retrace) + 24 retrace = 47544 samples in total, which I wanted to store directly in the DMA ring buffers, and use a timer to loop through the 3 ring buffers in a synchronised manner.
 
@@ -141,7 +142,7 @@ Interestingly, this means my original naive approach of "just store the image in
 
 It should be said that the computational expense of computing an x-y scan with retrace logic is significant. The calculation (my calculation, anyway) included several divisions and modulo operations. There will be more efficient ways of doing this, but my Cortex-M4 became significantly consumed by these operations, and this problem would eventually lead me to move away from the F446RE altogether...
 
-I have gone back and forth on the row stepping algorithm used, but to be honest, I think the whole retrace approach was misguided. I'm not displaying images at rates high enough to warrant it, and my 50 MHz Tektronic 2225 seems to handle the raster just fine.
+I have gone back and forth on the row stepping algorithm used, but to be honest, I think the whole retrace approach was misguided. I'm not displaying images at rates high enough to warrant it, and my 50 MHz Tektronix 2225 seems to handle the raster just fine (although, the 50 MHz bandwidth isn't quite what you get in x-y mode).
 
 Also, all rows were being scanned left-to-right. In everything else I was struggling with on this project, it never occured to me to raster in a zig-zag pattern, reducing the need for a retrace period. This would have been computationally much simpler, and reduced the need for a retrace period.
 
@@ -230,6 +231,12 @@ while (1){
 }
 ```
 
+Checking the scope after lots of debugging, my x-y was rastering a square, but would occasionally blink a flat line. This was presumably when the y-callback function hadn't been serviced and the buffer was empty.
+
+<video width="80%" controls>
+  <source src="https://github.com/raculver/phosphotography/blob/main/writeup/images/blink.mp4" type="video/mp4">
+</video>
+
 These symptoms indicated that the ARM Cortex-M4 was being 100% utilised by servicing the DMA requests. In hindsight, my clock settings for this stage of the project were 80 MHz across the board. I would have been able to more than double the clock to the Cortex System Timer (max available for this board is 180 MHz). This may have fixed most of my problems, but I had naively assumed up to now that the board is a 180 MHz board, so the CPU is chucking data around at 180 MHz, right?.. nope. I had configured the processor to 80 MHz.
 
 <img src="./images/clocks_80MHz.png" alt="80 MHz clock settings on the Nucleo F446RE. If only I'd known..." width="100%"/>
@@ -239,7 +246,7 @@ As someone doing a programming project, I expected most of my problems would be 
 I believed that I was out of options with the STM32 Nucleo F446RE, so reached out to my other board I had on my shelf... The much more capable (and more expensive) STM32 Nucleo H753ZI, with its 480 MHz Cortex M7.
 
 # Part 2: Getting More Serious with the STM32 Nucleo H753ZI
-Part 1 was me learning the absolute basics of STM32. At this point, I had started a fresh project at least 3 or 4 times now, but I had learnt a lot. In Part 2, the focus was using whatI'd learnt to move forward in a much more deliberate and planned way.
+Part 1 was me learning the absolute basics of STM32. At this point, I had started a fresh project at least 3 or 4 times now, but I had learnt a lot. In Part 2, the focus was using what I'd learnt to move forward in a much more deliberate and planned way.
 
 I had decided to the Nucleo H753ZI, which had considerably better specs than the F446RE.
 
@@ -313,7 +320,7 @@ The timing design I ended up using is shown below.
 
 <img src="./images/timing_diagram_h7.svg" alt="The timer triggering architecture I had chosen." width="80%"/>
 
-A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, becuase the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
+A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRGO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, becuase the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
 
 Another important but fiddly consideration (probably not a factor here, but something worth thinking about) is the CCR1 "output compare preload" option for the Tim2-CH1 PWM channel. Enabling the preload option means that the compare value (that dictates the duty cycle: whether the PWM voltage output is high or low) is stored prior to the period start, so if we overwrite CCR1 during a period, the duty cycle doesn't instantly change the active waveform for this PWM period. An alternative route is to offset one timer's CNT register prior to starting TIM2, but I prefer the ring buffer offset option.
 
@@ -513,4 +520,174 @@ https://github.com/raculver/phosphotography/tree/a6194e13b4843a88614709549d42ed9
 
 # Part 3: Optimising The Approach
 
-Placeholder
+Part 1 was me learning the absolute basics of STM32, and Part 2 was me developing this and progressing with the solution design in a much more deliberate way. Part 3 is now me untangling a few weeds and learning more about debugging with the STM32.
+
+## Discovery of PWM Misconception
+
+My intention of changing the clock settings was to see if I could get ~ 43 Hz refresh rate on the CRT for a 240 by 180 pixel image. This would be roughly double my setup in Part 2, and would hopefully reduce the noticable flickering of the image...
+
+As described in Part 1, for some stupid reason I thought the PWM duty cycle resolution was set by the timer frequency, not the parent clock frequency. This was plain wrong and it was in trying to optimise the refresh rate that I discovered this. I believe this misconception was aggrovated by my genuine need when using the F446RE to use 3-bit numbers to preserve SRAM. One benefit of this misconception was that it forced me to use two clocks and a slave mode. I only ever needed one clock, but without this weird setup I would never have learnt about slave modes, TRGO update events and ITR tables...
+
+Anyway, I stuck with the unnecessary dual clock setup. The revised timer settings I used are below.
+
+| Timer | APB1 Timer Clock | Prescaler | Period | Timer Freq |
+| -------- | ------- |
+| TIM2 | 240 MHz | 0 | 127 | 1.875 MHz |
+| TIM4 | 240 MHz | 0 | 127 | 1.875 MHz |
+
+Remembering that the timer frequency is given by:
+
+$$
+f_{timer} = \frac{f_{clock}}{(1+\text{Prescaler})(1+\text{Period})}
+$$
+
+The benefit of the `period = 127` timing is that it maps the PWM duty cycle perfectly onto 7-bit greyscale values, meaning that I could just downshift the original 8-bit greyscale pixel value to get the required duty cycle for that sample. Bow that SRAM issues were a thing of the past (due to the H753ZI upgrade), I was no longer bound to 3-bit greyscale.
+
+The revised settings meant, however, that DMA interrupts were happening at roughly twice the rate as before, so I also doubled the Coretex M7 clock rate (just in case) from 240 MHz to 480 MHz (ABP1 timer clock remains at 240 MHz). If the CPU was able to service the 1 MHz DMA outputs when clocked at 240 MHz, it should have been able to service 1.875 MHz DMA outputs when clocked at 480 MHz.
+
+My clock settings at this stage are shown below.
+<img src="./images/clocks_H7_480.png" alt="480 MHz cortex settings on the Nucleo H7." width="80%"/>
+
+## Side Notes on Hardware Capability
+
+Before I discuss whether simply doubling my frequencies helped display an image at twice the rate (to reduce the flicker) I put some thought into whether the Nucleo hardware was actually capable of churning out these frequencies or whether my Tektronix scope was able to really receive them.
+
+### The DAC Limitations
+Firstly, the Application note AN4566 (Rev 6) shows in Table 2 (below) that the maximum DAC rate expected is about 40.8 Msps. I was trying to get it to write 1.875 Msps per channel, so no limitation there. [[1]](#AN4566)
+
+<img src="./images/AN4566_table2.png" alt="The Application Note showing Maximum sampling rate for busses and DACs." width="80%"/>
+
+Secondly, the datasheet suggests that the board has "12-bit D/A Converters (1 MHz)", as shown in the snippet below. This most likely refers to the electrical response of the DAC channel, rather than the max sampling frequency. [[2]](#h7datasheet)
+
+<img src="./images/analog_peripherals_h7_datasheet.png" alt="The analogue peripheral specs shown on the datasheet." width="80%"/>
+
+This is expanded on in the "Electrical Characteristics" section of the datasheet, where the `tSettling` time is described as being the time taken to go from the lowest value to the highest value, and settle to within 1 LSB (least significant bit). Apprently this settling time is typically 1.7 microseconds, which corresponds to approximately 3 pixel's worth of time. This will be affected by the capacitance of the load, which is apparently why you should use the ×10 probes.
+
+<img src="./images/h7_dac_electrical_characteristics.png" alt="The DAC electrical characteristics for the H7" width="80%"/>
+
+I later updated the raster algorithm from what I had been using left-to-right, row-by-row scan pattern to a Serpentine pattern, meaning that large jumps in x-y were not expected, meaning the DAC electrical characteristics should not have been a limiting factor.
+
+### The DMA Limitations
+There is a question whether the DMA could ever become the bottleneck for writing to the DAC. I have not been able to find an outright number that specifies how many samples the DMA can write samples to the DAC buffer, but it seems safe to assume this limit will be much higher than the "maximum DAC rate" of 40.8 Msps described on the datasheet. In this case, I stopped looking for specifics about the DMA write rates.
+
+### The Tektronix 2225
+If we can produce samples at 1.875 MHz, can the 50 MHz oscilloscope detect them? Well it turns out that you would be naive to assume that 50 MHz meant 50 MHz bandwidth when in x-y mode. As can be seen from the Tek 2225 Operator's Manual 070-6298-01, the bandwidth in X-Y mode is 2 MHz for the X-Y channels, and 5 MHz for the Z channel. Either way, this bandwidth is compatible with the optimised 1.875 MHz update rate. [[3]](#tek070-6298-01)
+
+<img src="./images/Tek2225Specs.png" alt="Tech specs for Tek 2225 x-y mode." width="60%"/>
+
+### Cortex-M7
+
+As mentioned previously, if the CPU was able to service the previous 1 MHz DMA outputs when clocked at 240 MHz, it should now be able to service 1.875 MHz DMA outputs when clocked at 480 MHz.
+
+### Conclusions on Hardware
+
+From this, I concluded that roughly doubling the sampling frequency to 1.875 MHz would improve the image and would be compatible with the hardware.
+
+## Did The Hardware Simply Work at 1.875 MHz?
+
+No. Despite my working in the previous section, after doubling the clock rate, the image looked noticably more choppy, and I saw that my CPU counter (described at the end of Part 1) was pinned at zero. This suggested that the CPU was being 100% consumed by DMA interrupts and I had hit the limitations of the Cortex-M7, in the same way that I had hit the limitations of the Cortex-M4 earlier in the project.
+
+... or so I thought! Frankly, this didn't make any sense to me, so I decided to look harder at the numbers. 
+
+The STM32 lets you directly count CPU cycles during the code.
+
+```
+// Data Watchpoint and Trace Cycle Counter for debugging
+uint32_t cycle_start = DWT->CYCCNT;
+	....
+cycle_count = DWT->CYCCNT - cycle_start;
+```
+
+Note that this requires some setup, as can be seen in the `main.c`.
+https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf175394b2a0baa/stm32/H7_experiment/Core/Src/main.c#L545
+
+I placed this cycle counter measurement in my `FillDACBuffers()` function, to see how many cycles the CPU was completing per execution of the function. This function refills all three buffers - a design simplification from earlier to ensure all three buffers are being filled at the same rate. This funcitons runs every half buffer length, corresponding to 512 samples. Monitoring this in the STM32CubeIDE's Live Expression viewer in debug mode, I saw that approximately 140k cycles were being executed each function call.
+
+<img src="./images/cycle_count_140k.png" alt="Debugging the H7 clock cycles. 140k cycle count." width="100%"/>
+
+The time it takes to deplete the DMA buffer is given by 
+
+$$
+t_{buf/2} = \frac{N_{buf}/2}{f_{DMA}} = \frac{512}{1.875} \mbox{us}
+$$
+
+This corresponds to:
+
+$$
+N_{cyc} = t × f_{DMA} = (273.1 \mbox{us}) × (480 \mbox{MHz}) = 131 \mbox{k Cycles}
+$$
+
+Basically, the half buffer depletes in 131 k cycles. This means we have 131 k cycles to get the other half of the buffer full until the DMA starves to death. Our problem was that the function to refill these buffers was taking 140 k cycles... hence, the DMA was stalling. It's till not clear to me why this problem appeared when I increased frequencies, but I do end up finding a fix for it later. The problem definitely did not exist during Part 2 of the project.
+
+### Approach 1: Increase the Buffer Size?
+
+The first thing I tried was to increase the buffer size. This would obviously increase the number of cycles in the `FillDACBuffers()` function required to refill the buffers, but maybe it was non-linear? Maybe it was better to have a longer buffer... Long story short, no, it looked basically linear. Doubling the buffer length would double the half-buffer cycle budget to 261 k cycles, but increased the cycle count in the function to 280 k cycles. The severity of the problem was identical to before.
+
+<img src="./images/cycle_count_280k.png" alt="Debugging the H7 clock cycles. 280k cycle count." width="100%"/>
+
+### Approach 2: Improve the Code Efficiency
+
+Returning the half-buffer length to 512, I tried everything I could to reduce the cycles in the `FillDACBuffers()` function. Things I thought would result in fewer cycle counts consistently resulted in higher cycle counts! I never did manage to reduce the cycle count to 140 k cycles. Somehow I had already arrived at an extremely efficient implementation of this function. At this point, the function was simply pulling data from the large storage array and plonking it in the buffer. Nothing complex, and all modulo and division operations had already been removed...
+
+https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf175394b2a0baa/stm32/H7_experiment/Core/Src/main.c#L607
+
+What was interesting was that even temporarily commenting out lines, such as the z refil line actually made the cpu cycle count increase! This just goes to show how wacky the compiler optimisations can be under the surf... wait a sec... compiler optimisations!
+
+### Approach 3: Modifying the Compiler Optimisation
+
+I was aware that debug builds mode might cause performance problems, but I was unsure how to investigate these problems outside of debug mode... thankfully (luckily?) the STM32CubeIDE comes with options for compiler optimisations. These can be found in:
+
+```
+Project
+	> Properties
+		> C/C++ Build
+			> Settings
+				> MCU / MPU GCC Compiler
+					> Optimization
+```
+
+<img src="./images/stm32_compiler_optimisation.png" alt="Optimisation options for the Stm32 compiler." width="100%"/>
+
+Simply changing this option from "None -O0" to "Optimize -O1" brought the cycle count down from 140 k to 30 k, well below our 131 k cycle budget. You can also see that the CPU counter that lives in the `main()` while loop now was imcrementing, as expected.
+	
+<img src="./images/cycle_count_30k.png" alt="Debugging the H7 clock cycles. 30k cycle count." width="100%"/>
+
+This was not a "satisfying" fix, but it make me wonder what would have been possible with the Nucleo F446RE after all... I found the quantitative approach of having a ballpark figure for CPU cycle budget immensely helpful, and knowing that we can potentially slash this through compiler optimisations will be extremely valuable going forward into other projects.
+
+## Raster Improvements
+
+Previously, I had been using a Z-shaped raster method, shown [[here]](#sram). I was not a fan of this method, as the x-voltage is a discontinuous saw tooth, which might pose problems for the DAC tSettling time and the probably the scope bandwidth. For this reason, I implemented two different test raster algorithms in Python. As someone familiar with how best to "not do" things in Python, I need to stress here that these algorithms were deliberately written in a non-Pythonic way, to enable me to easily translate them into c code, hence the for loops are verbose and expanded.
+
+https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf175394b2a0baa/image_loader/raster_functions.py
+
+The first algorithm I implemented was a Boustrophedon pattern, named after the approach used in some Ancient Greek writing that uses alternating left-right, right-left directions for each row. Ironically, this method was used to reduce hand movement and eye movement when writing and reading on tablets. Some things never change.
+
+<img src="./images/scan_boustrophedon.svg" alt="The boustrophedon raster." width="70%"/>
+
+The second algorithm I implemented I called a "Serpentine" pattern, although I'm not sure this is strictly correct as I haven't found it referred to as this anywhere else.
+
+<img src="./images/scan_serpentine.svg" alt="The serpentine raster." width="70%"/>
+
+Although I wrote the initial prototype raster patterns in Python, I ended up implementing the serpentine raster in `main.c`, while also overhauling the Python COM client so that only the flattened z image and width and height needs to be sent over. This drastically simplifies the UART comms. Also, I had been temporarily been computing the off board and sending data for all three channels. This is three times slower, unsurprisingly, and UART is already slow. In the end, I only send z data and compute the raster on-board.
+
+https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf175394b2a0baa/stm32/H7_experiment/Core/Src/main.c#L746
+https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf175394b2a0baa/image_loader/send_image.py
+
+## The State of the Retrace Correction Period
+
+Retrace logic was one of the first things I wrote in Python in Part 1, but after modifying the raster, I was unsure whether it was necessary. The images using the serpentine raster pattern showed that there was some noticable overshoot. Comparing with the figure of the theoretical waveforms for x and y in the previous section, the y axis slews no faster than the x axis during the loop closure, and in all cases, when one axis is slewing, the other axis is stationary. It's actually not clear to me why the overshoot occurs.
+
+<img src="./images/overshoot_status_without_retrace.png" alt="X-Y overshoot without retrace correction." width="70%"/>
+
+I enabled my old, rudimentary retrace logic (it just adds zeroed samples to the end of the samples) and it became apparent that it wasn't working as intended.
+
+<img src="./images/overshoot_status_with_retrace.png" alt="X-Y overshoot with a (poorly attempted) retrace correction." width="70%"/>
+
+Also, the retrace samples are nominally zeroed, but from the figure, it can be seen that corresponds to full intensity. This could be a bug with the greyscale to z channel PWM duty cycle interpretation.
+
+At this point, all retrace logic has been disabled... I like the overshoot. It shows it's not an AI-generated image.
+
+# References
+1. <a id="AN4566"></a>https://www.st.com/content/ccc/resource/technical/document/application_note/6f/35/61/e9/8a/28/48/8c/DM00129215.pdf/files/DM00129215.pdf/jcr:content/translations/en.DM00129215.pdf "Application Note AN4566")
+2. <a id="h7datasheet"></a>https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
+3. <a id="tek070-6298-01"></a>https://docs.ampnuts.ru/eevblog.docs/Tektronix/TEK%202225%20Operation.pdf "Tektronix 2225 Operators Manual 070-6298-01")
