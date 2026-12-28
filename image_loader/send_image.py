@@ -33,6 +33,7 @@ def image_to_raster_pattern(img_path, width = 240, height = 180, retrace=0, show
 
     # Resize
     img = cv2.resize(img, (width, height))
+    return [],[],img.flatten()
     
     # Have a look at it
     if show: show_img(img)  

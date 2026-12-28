@@ -117,6 +117,11 @@ uint32_t z_value_3bit_count = Z_VAL_STORE_SIZE * 8 / 3; // 3bit count
 uint32_t z_used_bytes = 0; //... actual number of bytes being sent over UART
 uint32_t nSamps = 0; //actual number of samps loaded
 uint8_t z_value_store[Z_VAL_STORE_SIZE]; // 50k x 3 bit samples.
+
+
+uint32_t width = 240;
+uint32_t height = 180
+
 uint8_t data_loaded = 0;
 
 
@@ -127,6 +132,7 @@ __attribute__((section(".dma_buffer"), aligned(32)))
 uint8_t sample_array_y [MAX_SAMPLES];
 // store this in AXI SRAM (default)
 uint8_t sample_array_z [MAX_SAMPLES];
+uint8_t sample_array_z_temp [MAX_SAMPLES];
 
 //uint32_t sample_array_z [50000];
 uint16_t buffer_x[DAC_BUFFER_SIZE];
@@ -743,19 +749,64 @@ void ReceiveSettings(){
 
 	uint8_t msg_load_z[] = "Load data z\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_z, sizeof(msg_load_z) - 1, 1000);
-	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_z, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_z_temp, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
 
-	uint8_t msg_load_x[] = "Load data x\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_x, sizeof(msg_load_x) - 1, 1000);
-	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_x, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
 
-	uint8_t msg_load_y[] = "Load data y\r\n";
-	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_y, sizeof(msg_load_y) - 1, 1000);
-	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_y, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+//	uint8_t msg_load_x[] = "Load data x\r\n";
+//	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_x, sizeof(msg_load_x) - 1, 1000);
+//	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_x, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+
+//	uint8_t msg_load_y[] = "Load data y\r\n";
+//	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_y, sizeof(msg_load_y) - 1, 1000);
+//	if (HAL_UART_Receive(&huart3, (uint8_t*)sample_array_y, nSamps, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
 
 	uint8_t msg_load_end[] = "Data loaded\r\n";
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_end, sizeof(msg_load_end) - 1, 1000);
+	PrepareData();
 	data_loaded = 1;
+}
+
+void PrepareData(){;
+	uint32_t invert_y = 1;
+	uint32_t n_samps = height * width;
+	uint32_t idx_lookup [65536];
+	uint32_t ctr = 0;
+
+	// Calculate samples and lookup
+	for (uint32_t i=0; i<height; i++){
+		if (i%2 == 0){
+			for (uint32_t j=1; j<width; j++){
+				uint32_t iSamp = i*width + j;
+				sample_array_x[ctr] = j;
+				sample_array_y[ctr] = (invert_y > 0) ? height - 1 - i : i;
+				idx_lookup[iSamp] = ctr;
+				ctr += 1;
+			}
+		}
+		else{
+			for(uint32_t j= width-1; j>0; j--){
+				uint32_t iSamp = i*width + j;
+				sample_array_x[ctr] = j;
+				sample_array_y[ctr] = (invert_y > 0) ? height - 1 - i : i;
+                idx_lookup[iSamp] = ctr;
+                ctr += 1;
+			}
+		}
+	}
+
+	// remember uint32_t i can't go negative...
+	for (uint32_t i = height; i-- > 0;) {
+		uint32_t iSamp = i*width;
+		sample_array_x[ctr] = 0;
+		sample_array_y[ctr] = (invert_y > 0) ? height - 1 - i : i;
+		idx_lookup[iSamp] = ctr;
+		ctr += 1;
+	}
+
+	for (uint32_t i=0; i<n_samps; i++){
+		uint32_t raster_idx = idx_lookup[i];
+		sample_array_z[raster_idx] = sample_array_z_temp[i];
+	}
 }
 
 /* USER CODE END 4 */
