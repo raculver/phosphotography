@@ -78,6 +78,7 @@ void HelloWorld();
 void HelloBrrt();
 void ReceiveNextMessage();
 void ReceiveSettings();
+void ClearData();
 void PrepareSerpentineRaster();
 void PrepareDataWatchPointTrace();
 /* USER CODE END PFP */
@@ -138,6 +139,7 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
+  ClearData();
   PrepareDataWatchPointTrace();
   /* USER CODE END Init */
 
@@ -731,6 +733,14 @@ void ReceiveSettings(){
 	HAL_UART_Transmit(&huart3, (uint8_t*)msg_load_end, sizeof(msg_load_end) - 1, 1000);
 	PrepareSerpentineRaster();
 	data_loaded = 1;
+}
+
+void ClearData(){
+	for (uint32_t i=0; i<MAX_SAMPLES; i++){
+		sample_array_x[i] = 0U;
+		sample_array_y[i] = 0U;
+		sample_array_z[i] = 0U;
+	}
 }
 
 void PrepareSerpentineRaster(){
