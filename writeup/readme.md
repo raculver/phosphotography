@@ -531,7 +531,7 @@ As described in Part 1, for some stupid reason I thought the PWM duty cycle reso
 Anyway, I stuck with the unnecessary dual clock setup. The revised timer settings I used are below.
 
 | Timer | APB1 Timer Clock | Prescaler | Period | Timer Freq |
-| -------- | ------- |
+| -------- | ------- | -------- | ------- | ------- |
 | TIM2 | 240 MHz | 0 | 127 | 1.875 MHz |
 | TIM4 | 240 MHz | 0 | 127 | 1.875 MHz |
 
@@ -559,7 +559,7 @@ Firstly, the Application note AN4566 (Rev 6) shows in Table 2 (below) that the m
 
 Secondly, the datasheet suggests that the board has "12-bit D/A Converters (1 MHz)", as shown in the snippet below. This most likely refers to the electrical response of the DAC channel, rather than the max sampling frequency. [[2]](#h7datasheet)
 
-<img src="./images/analog_peripherals_h7_datasheet.png" alt="The analogue peripheral specs shown on the datasheet." width="80%"/>
+<img src="./images/analog_peripherals_h7_datasheet.png" alt="The analogue peripheral specs shown on the datasheet." width="50%"/>
 
 This is expanded on in the "Electrical Characteristics" section of the datasheet, where the `tSettling` time is described as being the time taken to go from the lowest value to the highest value, and settle to within 1 LSB (least significant bit). Apprently this settling time is typically 1.7 microseconds, which corresponds to approximately 3 pixel's worth of time. This will be affected by the capacitance of the load, which is apparently why you should use the ×10 probes.
 
@@ -608,13 +608,13 @@ I placed this cycle counter measurement in my `FillDACBuffers()` function, to se
 The time it takes to deplete the DMA buffer is given by 
 
 $$
-t_{buf/2} = \frac{N_{buf}/2}{f_{DMA}} = \frac{512}{1.875} \mbox{us}
+t_{buf/2} = \frac{N_{buf}/2}{f_{DMA}} = \frac{512}{1.875} = 273.1\mbox{μs}
 $$
 
 This corresponds to:
 
 $$
-N_{cyc} = t × f_{DMA} = (273.1 \mbox{us}) × (480 \mbox{MHz}) = 131 \mbox{k Cycles}
+N_{cyc} = t × f_{DMA} = (273.1 \mbox{μs}) × (480 \mbox{MHz}) = 131 \mbox{k Cycles}
 $$
 
 Basically, the half buffer depletes in 131 k cycles. This means we have 131 k cycles to get the other half of the buffer full until the DMA starves to death. Our problem was that the function to refill these buffers was taking 140 k cycles... hence, the DMA was stalling. It's till not clear to me why this problem appeared when I increased frequencies, but I do end up finding a fix for it later. The problem definitely did not exist during Part 2 of the project.
@@ -639,11 +639,11 @@ I was aware that debug builds mode might cause performance problems, but I was u
 
 ```
 Project
-	> Properties
-		> C/C++ Build
-			> Settings
-				> MCU / MPU GCC Compiler
-					> Optimization
+ > Properties
+  > C/C++ Build
+   > Settings
+    > MCU / MPU GCC Compiler
+     > Optimization
 ```
 
 <img src="./images/stm32_compiler_optimisation.png" alt="Optimisation options for the Stm32 compiler." width="100%"/>
