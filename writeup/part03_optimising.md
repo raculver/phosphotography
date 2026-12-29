@@ -6,7 +6,7 @@ Part 3 is now me untangling a few weeds and learning more about debugging with t
 
 ## Discovery of PWM Misconception
 
-My intention of changing the clock settings was to see if I could get ~ 43 Hz refresh rate on the CRT for a 240 by 180 pixel image. This would be roughly double my setup in Part 2, and would hopefully reduce the noticable flickering of the image...
+My intention of changing the clock settings was to see if I could get ~ 43 Hz refresh rate on the CRT for a 240 by 180 shown image. This would be roughly double my setup in Part 2, and would hopefully reduce the noticable flickering of the image...
 
 As described in Part 1, for some stupid reason I thought the PWM duty cycle resolution was set by the timer frequency, not the parent clock frequency. This was plain wrong and it was in trying to optimise the refresh rate that I discovered this. I believe this misconception was aggrovated by my genuine need when using the F446RE to use 3-bit numbers to preserve SRAM. One benefit of this misconception was that it forced me to use two clocks and a slave mode. I only ever needed one clock, but without this weird setup I would never have learnt about slave modes, TRGO update events and ITR tables...
 
@@ -143,7 +143,7 @@ This was not a "satisfying" fix, but it make me wonder what would have been poss
 
 ## Raster Improvements
 
-Previously, I had been using a Z-shaped raster method, shown [[here]](#sram). I was not a fan of this method, as the x-voltage is a discontinuous saw tooth, which might pose problems for the DAC tSettling time and the probably the scope bandwidth. For this reason, I implemented two different test raster algorithms in Python. As someone familiar with how best to "not do" things in Python, I need to stress here that these algorithms were deliberately written in a non-Pythonic way, to enable me to easily translate them into c code, hence the for loops are verbose and expanded.
+Previously, I had been using a Z-shaped raster method, shown [[here]](part01_initial_tests.md#sram). I was not a fan of this method, as the x-voltage is a discontinuous saw tooth, which might pose problems for the DAC tSettling time and the probably the scope bandwidth. For this reason, I implemented two different test raster algorithms in Python. As someone familiar with how best to "not do" things in Python, I need to stress here that these algorithms were deliberately written in a non-Pythonic way, to enable me to easily translate them into c code, hence the for loops are verbose and expanded.
 
 https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf175394b2a0baa/image_loader/raster_functions.py
 
