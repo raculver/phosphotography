@@ -28,9 +28,11 @@ The benefit of the `period = 127` timing is that it maps the PWM duty cycle perf
 The revised settings meant, however, that DMA interrupts were happening at roughly twice the rate as before, so I also doubled the Coretex M7 clock rate (just in case) from 240 MHz to 480 MHz (ABP1 timer clock remains at 240 MHz). If the CPU was able to service the 1 MHz DMA outputs when clocked at 240 MHz, it should have been able to service 1.875 MHz DMA outputs when clocked at 480 MHz.
 
 My clock settings at this stage are shown below.
+
 <img src="./images/clocks_H7_480.png" alt="480 MHz cortex settings on the Nucleo H7." width="100%"/>
 
 The figure below shows my measurement of 1.875 MHz on the PWM channel (I was displaying a grey image). The time division is on 100 ns per div. For some reason my scope is calibrated to measure exactly half the genuine period of the signal. It has always been like this since I've owned it.
+
 <img src="./images/PWM_1875kHz.jpeg" alt="The scope measuring 1.875 MHz PWM signal" width="70%"/>
 
 ## Side Notes on Hardware Capability
