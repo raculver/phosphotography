@@ -9,7 +9,7 @@ The motivation behind this project was that I love playing with my Tektronix 222
 
 <img src="./images/Tek2225.jpeg" alt="Behold, the Tektronix 2225." width="80%"/>
 
-Another motivator for the project was that whilst I had used Arduino microcontrollers before, I had never needed to set up Direct Memory Access (DMA) and DAC buffering with robust hardware timing. These skills would be needed to raster through an image of severals 10'000s of pixels at (at least) 30 Hz. The DMA and hardware timing and synchronisations skills are looking increasingly relevant for my job, so this project couldn't have come at a better time, really.
+Another motivator for the project was that whilst I had used Arduino microcontrollers before, I had never needed to set up Direct Memory Access (DMA) and DAC buffering with robust hardware timing. These skills would be needed to raster through an image of several 10'000s of pixels at (at least) 30 Hz. The DMA and hardware timing and synchronisations skills are looking increasingly relevant for my job, so this project couldn't have come at a better time, really
 
 Also, the idea of rendering images on glowing green phosphor is just fucking cool. So the project went ahead...
 

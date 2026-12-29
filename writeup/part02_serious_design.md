@@ -1,7 +1,7 @@
 # Part 2: Getting More Serious with the STM32 Nucleo H753ZI
-Part 1 was me learning the absolute basics of STM32. At this point, I had started a fresh project at least 3 or 4 times now, but I had learnt a lot. In Part 2, the focus was using what I'd learnt to move forward in a much more deliberate and planned way.
+[Part 1](part01_initial_tests.md) was me learning the absolute basics of STM32. At this point, I had started a fresh project at least 3 or 4 times now, but I had learnt a lot. In Part 2, the focus was using what I'd learnt to move forward in a much more deliberate and planned way.
 
-I had decided to the Nucleo H753ZI, which had considerably better specs than the F446RE.
+I had decided to use the Nucleo H753ZI, which had considerably better specs than the F446RE.
 
 <img src="./images/NUCLEO-H753ZI.jpg" alt="80 MHz clock settings on the Nucleo F446RE. If only I'd known..." width="100%"/>
 
@@ -23,9 +23,9 @@ I had decided to the Nucleo H753ZI, which had considerably better specs than the
     - 50k samples, 8 bit, stored in SRAM (could avoid SRAM usage and generate during DMA buffer transfer callbacks)
 - Modulation of the Z channel
     - PWM style modulation of Z channel
-    - Target 8 MHz rate... see my confusion in Part 1 as to why I chose this frequency.
+    - Target 8 MHz rate... see my confusion in Part 1 as to why I chose this frequency. It should have been 1 MHz, but let's run with it for now.
     - DMA of CCR for the PWM channel
-    - There will be 50k unique samples (one sample will last for 8 PWM ticks, i,e, a full x-y period).
+    - There will be 50k unique samples (one sample will last for 8 PWM periods, i,e, 8 full x-y period).
 - All three channels (2 DAC and 1 PWM) must be synchronised, and start counting at the same time (no software timing dependencies)
 
 ## Peripheral Configuration and Reading Datasheets
@@ -45,11 +45,11 @@ The Nucleo H753ZI board comes with what appears to be a total of 20 timers... be
 
 <img src="./images/timers_H7.png" alt="All the timers that are present on the H753ZI" width="80%"/>
 
-For this project, I chose TIM2 as my PWM clock and TIM4 as my clock that generates my DMA requests. The reason for needing two clocks is that my PWM clock needs to tick 8 times faster than the clock triggering my DMA requests to enable me to use the PWM duty cycle to modulate the intensity of each pixel, as described in Part 1.
+For this project, I chose TIM2 as my PWM clock and TIM4 as my clock that generates my DMA requests. The reason for needing two clocks is that my PWM frequency has been chosen be 8 times faster than the timer triggering my DMA requests. This setting is weird, but the reasoning is that I got somewhat overwhelmed with options in Part 1. Having multiple, synchronised clocks turns out to be a good learning experience, though.
 
-Why not use TIM2 and TIM5, you ask? Well, that's a good quesiton. They have the highest spec and are indended to be everyone's primary choice for timing. Why wouldn't you use them?
+Why not use TIM2 and TIM5 as the two clocks, you ask? Well, that's a good quesiton. They have the highest spec and are indended to be everyone's primary choice for timing. Why wouldn't you use them?
 
-The reason comes down to me needing to synchronise the two timers. Previously, I had been starting both timers for DAC (x,y) and PWM (z) using software timing. This creates some unpredictable delay beween the pixel scan and the intensity modulation. To properly synchronise these timers, one needs to use "slave mode" on the Timer configuration. To use this, a trigger source is required, and the options are a bunch of weird shit labelled stuff like "ITR1", "ITR2" etc..
+The reason comes down to my desire to synchronise the two timers. Previously, I had been starting both timers for DAC (x,y) and PWM (z) using software timing. This creates some unpredictable delay between the pixel scan and the intensity modulation. To properly synchronise these timers, one needs to use "slave mode" on the Timer configuration. To use this, a trigger source is required, and the options are some strange fields labelled stuff like "ITR1", "ITR2" etc..
 
 <img src="./images/timer_config_H7.png" alt="Timer configurations for the H753ZI" width="100%"/>
 
@@ -63,7 +63,7 @@ As you can see, it's actually not possible to slave TIM2 to TIM5 or vice-versa, 
 
 The timer configuration for driving the DAC and TIM2-CH1 CCR1 DMA (the DMA that sets the Z-channel PWM duty cycle register) are shown in the diagram below. It may seem convoluted to trigger the PWM DMA for TIM2 with TIM4, but the reason I took this approach is that the number of samples in all three (x,y,z) channels will be identical. CCR1 (z) needs to be updated every time (x,y) update. Hence, we have this weird dependency loop. 
 
-Remember that despite spending all this time in CubeMX configuring things, you still need to manually enable the timer's ability to trigger the type of DMA request that we're using here. The fugly function call to do this is (see my note on the `HAL_DMA_Start_IT` approach):
+Remember that despite spending all this time in CubeMX configuring things, you still need to manually enable the timer's ability to trigger the type of DMA request that we're using here. The fugly function call to do this is (see my [note](part01_initial_tests.md#TIM_ENABLE) on the `HAL_DMA_Start_IT` approach):
 
 ```
 __HAL_TIM_ENABLE_DMA(&htim4, TIM_DMA_UPDATE); 
@@ -73,14 +73,14 @@ The timing design I ended up using is shown below.
 
 <img src="./images/timing_diagram_h7.svg" alt="The timer triggering architecture I had chosen." width="80%"/>
 
-A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRGO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, becuase the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
+A potential consequence of this setup is that CCR1 might be 1 DMA sample behind the other two channels, as I think the TIM4 TRGO event (the trigger output event that is set to "Update Event") fires when the period count ends. I didn't sweat this issue, because the DAC itself will have some output buffer lag which might also delay a few pixels here and there. I have designed the code in a way that I can (manually) dial in offsets into the DMA buffer start position to correct for these effects.
 
 Another important but fiddly consideration (probably not a factor here, but something worth thinking about) is the CCR1 "output compare preload" option for the Tim2-CH1 PWM channel. Enabling the preload option means that the compare value (that dictates the duty cycle: whether the PWM voltage output is high or low) is stored prior to the period start, so if we overwrite CCR1 during a period, the duty cycle doesn't instantly change the active waveform for this PWM period. An alternative route is to offset one timer's CNT register prior to starting TIM2, but I prefer the ring buffer offset option.
 
 To replicate what I was using in Part 1 with the Nucleo F446RE, I used the following clock, period and prescaler settings.
 
 | Timer | Bus Clock (APB1) | Prescaler | Period | Freq |
-| -------- | ------- |
+| -------- | ------- | -------- | -------- | ------- |
 | TIM2 | 240 MHz | 0 | 29 | 8 MHz |
 | TIM4 | 240 MHz | 0 | 239 | 1 MHz |
 
@@ -90,7 +90,7 @@ As with Part 1, you can tell which Advanced Peripheral Bus (APB) the timers are 
 
 The STM32 clock configuration screen is too large to add here, but just know the APB1 timer was set to 240 MHz.
 
-In hindsight, my approach to having a higher PWM frequency didn't make any sense, and the period of 30 clock divisions per sample was not only unneccesary but was very awkward, as it didn't divide nicely with the 3-bit number system I had been using. In the next part of this project, I overhaul this aspect completely.
+While I've mentioned that my approach to having a higher PWM frequency didn't make any sense, the period of 30 clock divisions per sample was not only unneccesary but was also very awkward, as it didn't divide nicely with the 3-bit number system I had been using. In the next part of this project, I overhaul this aspect completely.
 
 ## Configuring UART
 
@@ -100,19 +100,25 @@ The board comes with 4 UART and 4 USART peripherals. I'm not really sure what th
 
 The reason was because I had chosen USART1. A peek in the UM2407 User Manual [[3]](#ref3) has a whole section on Virtual COM port (VCP), and Table 10 revealed that USART3 was the correct peripheral to be using. What was really weird was that enabling USART3 in Cube MX didn't actually work right away. I had to manually set the pins I was using to PD8 and PD9. By default it had set these to PB10 and PB11! It just goes to show the wits you have to have about you when using the STM32.
 
+## Connection Overview
+
+The final pinout is shown below.
+
+<img src="./images/nucleo-h753zi.svg" alt="Final board pinout." width="50%"/>
+
 ## Memory Management Engineering
 
-One problem I had in Part 1 was that I just didn't have enough SRAM for even one image, whilst I largely solved this problem, moving to a board with more headroom would allow me to explore higher resolutions / bit depths later.
+One problem I had in Part 1 was that I just didn't have enough SRAM for even one image. Whilst I largely solved this problem through the 3-bit number approach, moving to the H753ZI board with more headroom meant I could move to higher resolutions. I actually don't move on from 3-bit numbers until Part 3, but know that it's coming.
 
 What I found interesting learning about SRAM was that although the Nucleo H753ZI nominally has 1 MB of SRAM, that SRAM isn't all in one place. It's actually distributed across different busses and different bus matrices, as shown in the bus matrix diagram from Figure 3 of the datasheet [[1]](#ref1).
 
-<img src="./images/bus_matrix_H7.png" alt="The amazing bus matrix of the H753xI." width="80%"/>
+<img src="./images/bus_matrix_H7.png" alt="The amazing bus matrix of the H753xI." width="100%"/>
 
-What the diagram shows is that we get three chunks of SRAM in the APB D2 domain, then we get a big block of AXI SRAM in the advanced extensible interface (AXI) D1 domain.
+What the diagram shows is that we get three chunks of SRAM in the APB (Advanced Peripheral Bus) D2 domain, then we get a big block of AXI SRAM in the advanced extensible interface (AXI) D1 domain.
 
-Consulting the text in Section 2.4 "Embedded SRAM" of RM0433 [2], the The addresses of SRAMs 1-3 are consecutive, so they can be used contiguously. AXI SRAM has a completely different address, so SRAMs aren't interchangable.
+Consulting the text in Section 2.4 "Embedded SRAM" of RM0433 [[2]](#ref2), the The addresses of SRAMs 1-3 are consecutive, so they can be used contiguously. AXI SRAM has a completely different address, so SRAMs aren't interchangable.
 
-By default the compiler will make the program shove runtime variables into the AXI SRAM (512 kB). For fun, I wanted to precalculate x and y (which I was unable to do in Part 1 because of SRAM limitations). I would store these in AHB SRAM in D2, while storing the z-values in the AXI SRAM.
+By default the compiler will make the program shove runtime variables into the AXI SRAM (512 kB). For fun, I wanted to precalculate x and y before the raster, rather than during the DMA callbacks (which I was unable to do in Part 1 because of SRAM limitations). I would store these in AHB SRAM in D2, while storing the z-values in the AXI SRAM.
 
 To do this, I had to manually modify the linker script (STM32H753ZITX_FLASH.ld). The linker has this section near the top that defines the memory regions:
 
@@ -187,15 +193,15 @@ root
 ├── Application
 │   └── User
 │       └── Core
-│           ├── main.c					// Main
-│           ├── stm32h7xx_hal_msp.c		// MCU Support Package, defines pins, buffer types etc
-│           └── stm32h7xx_it.c			// Defines interrupt (it) handlers
+│           ├── main.c				 // Main
+│           ├── stm32h7xx_hal_msp.c  // MCU Support Package, defines pins, buffer types etc
+│           └── stm32h7xx_it.c       // Defines interrupt (it) handlers
 │	
 └── Drivers
-    ├── stm32h7xx_hal_dac.c				// Standard DAC peripheral functions
-	├── stm32h7xx_hal_dma.c				// DMA configuration
-    ├── stm32h7xx_hal_uart.c			// UART communication
-    ├── stm32h7xx_hal_tim.c				// Timer configuration
+    ├── stm32h7xx_hal_dac.c    // Standard DAC peripheral functions
+    ├── stm32h7xx_hal_dma.c    // DMA configuration
+    ├── stm32h7xx_hal_uart.c   // UART communication
+    ├── stm32h7xx_hal_tim.c    // Timer configuration
     └── ...
 ```
 These files provide hints on init, start and config functions, such as:
@@ -230,7 +236,9 @@ Enough spam... just know that of the gazillions of files, some of them are usefu
 
 ## CubeMX's Excessive Auto-Generated Comment Sections
 
-I mentioned previously that CubeMX auto-generates - quite frankly - an unreasonable amount of commented lines in its auto-generated code. I personally find these reams of comments extremely distracting and they generally just add to the number of lines you need to scroll through. Nobody reads them... or so I thought.
+I mentioned previously that CubeMX auto-generates - quite frankly - an unreasonable amount of commented lines in its auto-generated code. I personally find these reams of comments extremely distracting and they generally just add to the number of lines you need to scroll through.
+
+Are these comments really necessary? Nobody reads them... or so I thought.
 
 It turns out that CubeMX reads them, and if you don't place your custom code neatly inside the fenced areas, it will completely overwrite your existing code when you hit the "Generate Project" button. It doesn't even warn you that it's going to overwrite your code. I had assumed there would be some clever diff checking, but no, it just looks for its own auto-generated comments and deletes anything outside the marked area!
 
@@ -239,10 +247,11 @@ It turns out that CubeMX reads them, and if you don't place your custom code nea
 	// user code here
 	// you can put your code here if you'd like to
 	// please don't put your code anywhere else!
+	// has this comment taken up enough of the page yet?
   /* USER CODE END */
 ```
 
-I almost lost several hour's worth of work because I used CubeMX to reconfigure a ring buffer.
+I almost lost several hour's worth of work because I used CubeMX to reconfigure a ring buffer. Be careful.
 
 ## First Image Being Successfully Displayed
 
@@ -264,6 +273,8 @@ A few issues / improvements that I noted at the time, and addressed in Part 3:
 - The `main.c` is massive. I need to refactor.
 
 https://github.com/raculver/phosphotography/tree/a6194e13b4843a88614709549d42ed9090ffcf36
+
+The story continues in [Part 3: Optimising The Approach](part03_optimising.md).
 
 # References
 1. <a id="ref1"></a>https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
