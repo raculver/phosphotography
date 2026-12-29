@@ -1,6 +1,8 @@
 # Part 3: Optimising The Approach
 
-Part 1 was me learning the absolute basics of STM32, and Part 2 was me developing this and progressing with the solution design in a much more deliberate way. Part 3 is now me untangling a few weeds and learning more about debugging with the STM32.
+Part 1 was me learning the absolute basics of STM32, and Part 2 was me developing this and progressing with the solution design in a much more deliberate way.
+
+Part 3 is now me untangling a few weeds and learning more about debugging with the STM32, and trying to get the most out of the small but capable STM32. 
 
 ## Discovery of PWM Misconception
 
@@ -26,7 +28,10 @@ The benefit of the `period = 127` timing is that it maps the PWM duty cycle perf
 The revised settings meant, however, that DMA interrupts were happening at roughly twice the rate as before, so I also doubled the Coretex M7 clock rate (just in case) from 240 MHz to 480 MHz (ABP1 timer clock remains at 240 MHz). If the CPU was able to service the 1 MHz DMA outputs when clocked at 240 MHz, it should have been able to service 1.875 MHz DMA outputs when clocked at 480 MHz.
 
 My clock settings at this stage are shown below.
-<img src="./images/clocks_H7_480.png" alt="480 MHz cortex settings on the Nucleo H7." width="80%"/>
+<img src="./images/clocks_H7_480.png" alt="480 MHz cortex settings on the Nucleo H7." width="100%"/>
+
+The figure below shows my measurement of 1.875 MHz on the PWM channel (I was displaying a grey image). The time division is on 100 ns per div. For some reason my scope is calibrated to measure exactly half the genuine period of the signal. It has always been like this since I've owned it.
+<img src="./images/PWM_1875kHz.jpeg" alt="The scope measuring 1.875 MHz PWM signal" width="70%"/>
 
 ## Side Notes on Hardware Capability
 
@@ -157,13 +162,13 @@ https://github.com/raculver/phosphotography/blob/3061a1531b203617bd06df2a6cf1753
 
 Retrace logic was one of the first things I wrote in Python in Part 1, but after modifying the raster, I was unsure whether it was necessary. The images using the serpentine raster pattern showed that there was some noticable overshoot. Comparing with the figure of the theoretical waveforms for x and y in the previous section, the y axis slews no faster than the x axis during the loop closure, and in all cases, when one axis is slewing, the other axis is stationary. It's actually not clear to me why the overshoot occurs.
 
-<img src="./images/overshoot_status_without_retrace.png" alt="X-Y overshoot without retrace correction." width="70%"/>
+<img src="./images/overshoot_status_without_retrace.jpeg" alt="X-Y overshoot without retrace correction." width="70%"/>
 
-I enabled my old, rudimentary retrace logic (it just adds zeroed samples to the end of the samples) and it became apparent that it wasn't working as intended.
+I enabled my old, rudimentary retrace logic (it just adds zeroed samples to the end of the samples) and it became apparent that it wasn't working as intended. It makes the overshoot worse, and adds a bright artefact in the bottom left corner.
 
-<img src="./images/overshoot_status_with_retrace.png" alt="X-Y overshoot with a (poorly attempted) retrace correction." width="70%"/>
+<img src="./images/overshoot_status_with_retrace.jpeg" alt="X-Y overshoot with a (poorly attempted) retrace correction." width="70%"/>
 
-Also, the retrace samples are nominally zeroed, but from the figure, it can be seen that corresponds to full intensity. This could be a bug with the greyscale to z channel PWM duty cycle interpretation.
+Although the retrace samples are nominally zeroed, the bright artefactsuggests that the new samples are being written as full intensity. This could be a bug with the greyscale to z channel PWM duty cycle interpretation.
 
 At this point, all retrace logic has been disabled... I like the overshoot. It shows it's not an AI-generated image.
 
