@@ -30,9 +30,11 @@ The setup is shown below. R1 was a 10 kΩ resistor and R2 was a 10 kΩ potentiom
 
 <img src="./images/z_amp/LT1632_application.jpeg" alt="LT1632 Setup" width="40%"/>
 
-Looking at an LT1632-friendly signal first, the x triangle wave is shown below. The reason I'm showing this is to prove that it can amplify signals with a gain of 1.5 (the voltage per division settings are equal for both channels). Both channels are being measured through x10 probes, so the scale is weird. Also, note my scope time calibration is a factor of 2 out... it measures half the real period. The signals are being connected via x10 probes, so the voltage scale is strange.Looking at an LT1632-friendly signal first, the x triangle wave is shown below.
+Looking at an LT1632-friendly signal first, the triangle wave for the x channel is shown below. The reason I'm showing this is to prove that it can amplify signals with a gain of 1.5 (the voltage per division settings are equal for both channels). Both channels are being measured through x10 probes, so the scale is weird. Also, note my scope time calibration is a factor of 2 out... it measures half the real period. The signals are being connected via x10 probes, so the voltage scale is strange.Looking at an LT1632-friendly signal first, the x triangle wave is shown below.
 
 <img src="./images/z_amp/LT1632_gain_x.jpeg" alt="Op amp gain on x channel" width="40%"/>
+
+It was clear that the op amp was able to amplify 3.3 V to 5 V. The question now was whether or not it could do so at the rates required for the z axis.
 
 Now looking at the actual signal that I wanted to amplify - the PWM on the z channel - this means zooming in a LOT on the time axis. I sent a homogenous mid-grey image to be displayed. This should correspond to a regular square wave on the z channel. The amplified z signal looked very ugly, had a notable phase shift and the max amplitude was WORSE (the voltage per division settings are equal for both channels). Tweaking the potentiometer helped the amplitude a little bit, but I was never able to get Vz' to surpass 3.3 V. (note my scope time calibration is a factor of 2 out... it measures half the real period).
 
