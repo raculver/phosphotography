@@ -176,6 +176,8 @@ Although the retrace samples are nominally zeroed, the bright artefact suggests 
 
 At this point, all retrace logic has been disabled... I like the overshoot. It shows it's not an AI-generated image.
 
+UPDATE 2026/12/31 - The overshoot shown in these images turned out to be due to poor compensation tuning of my oscilloscope probe. Retuning this completely resolved the overshoot issue!
+
 # References
 1. <a id="AN4566"></a>https://www.st.com/content/ccc/resource/technical/document/application_note/6f/35/61/e9/8a/28/48/8c/DM00129215.pdf/files/DM00129215.pdf/jcr:content/translations/en.DM00129215.pdf "Application Note AN4566")
 2. <a id="h7datasheet"></a>https://www.st.com/resource/en/datasheet/stm32h753vi.pdf "STM32H753xI Datasheet")
